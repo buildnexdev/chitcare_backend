@@ -30,7 +30,7 @@ app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
 app.get('/', (_request, response) => {
   response.json({
     name: 'Chit API',
-    database: process.env.DB_NAME ?? 'qa_chit',
+    database: process.env.DB_NAME ?? 'chitcare_db',
     status: 'running',
   });
 });
@@ -47,7 +47,7 @@ app.get('/api/health/db', async (_request, response) => {
       database: 'connected',
       type: 'MySQL',
       server: `${process.env.DB_HOST ?? '127.0.0.1'}:${process.env.DB_PORT ?? '3306'}`,
-      db: process.env.DB_NAME ?? 'qa_chit',
+      db: process.env.DB_NAME ?? 'chitcare_db',
     });
   } catch (error) {
     console.error('MySQL health check failed:', error);
@@ -85,7 +85,7 @@ dbInitPromise
   .then(() => {
     app.listen(port, () => {
       console.log(
-        `[server] Chit API running on http://localhost:${port} (MySQL: ${process.env.DB_NAME ?? 'qa_chit'})`
+        `[server] Chit API running on http://localhost:${port} (MySQL: ${process.env.DB_NAME ?? 'chitcare_db'})`
       );
     });
   })

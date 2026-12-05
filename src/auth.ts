@@ -2,20 +2,9 @@ import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import type { RowDataPacket } from 'mysql2/promise';
 import { pool } from './db';
+import type { AuthUser } from './middlewares/auth';
 
-export interface AuthUser {
-  userId: number;
-  userName: string;
-  fullName: string;
-  role: string;
-  email?: string | null;
-}
-
-declare module 'express-serve-static-core' {
-  interface Request {
-    user?: AuthUser;
-  }
-}
+export type { AuthUser };
 
 const jwtSecret = process.env.JWT_SECRET ?? 'chit_dev_jwt_secret_change_me';
 const jwtExpiresIn = process.env.JWT_EXPIRES_IN ?? '8h';
@@ -28,6 +17,7 @@ export const createAccessToken = (user: AuthUser): string => {
       fullName: user.fullName,
       role: user.role,
       email: user.email ?? null,
+      branchId: user.branchId ?? null,
     },
     jwtSecret,
     { expiresIn: jwtExpiresIn as jwt.SignOptions['expiresIn'] }
@@ -44,6 +34,7 @@ export const verifyAccessToken = (token: string): AuthUser | null => {
       fullName: String(payload.fullName ?? payload.userName),
       role: String(payload.role ?? 'User'),
       email: payload.email ?? null,
+      branchId: payload.branchId == null ? null : Number(payload.branchId),
     };
   } catch {
     return null;
@@ -136,6 +127,7 @@ export const requireAuthentication = async (
       fullName: currentUser.FullName ?? currentUser.UserName,
       role: currentUser.Role,
       email: currentUser.Email,
+      branchId: null,
     };
     next();
   } catch (error) {

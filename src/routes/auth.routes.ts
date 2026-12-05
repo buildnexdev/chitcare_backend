@@ -91,6 +91,7 @@ router.post('/login', async (request, response) => {
       fullName: user.FullName ?? user.UserName,
       role: user.Role,
       email: user.Email,
+      branchId: null,
     };
 
     const token = createAccessToken(authUser);

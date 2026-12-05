@@ -59,7 +59,7 @@ app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
 app.get('/', (_request, response) => {
   sendSuccess(response, {
     name: 'Chit API',
-    database: process.env.DB_NAME ?? 'qa_chit',
+    database: process.env.DB_NAME ?? 'chitcare_db',
     auth: {
       algorithm: 'HS256',
       tokenType: 'Bearer',
@@ -78,7 +78,7 @@ app.get('/api/health/db', async (_request, response, next) => {
       database: 'connected',
       type: 'MySQL',
       server: `${process.env.DB_HOST ?? '127.0.0.1'}:${process.env.DB_PORT ?? '3306'}`,
-      db: process.env.DB_NAME ?? 'qa_chit',
+      db: process.env.DB_NAME ?? 'chitcare_db',
     });
   } catch (error) {
     next(error);

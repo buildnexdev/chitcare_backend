@@ -8,7 +8,7 @@ const host = process.env.DB_HOST ?? '127.0.0.1';
 const port = Number(process.env.DB_PORT ?? 3306);
 const user = process.env.DB_USER ?? 'root';
 const password = process.env.DB_PASSWORD ?? 'root';
-const database = process.env.DB_NAME ?? 'qa_chit';
+const database = process.env.DB_NAME ?? 'chitcare_db';
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error('Database port must be an integer between 1 and 65535.');

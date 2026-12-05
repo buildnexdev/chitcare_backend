@@ -12,7 +12,7 @@ dbInitPromise
   .then(() => {
     app.listen(port, () => {
       console.log(
-        `[server] Chit API running on http://localhost:${port} (MySQL: ${process.env.DB_NAME ?? 'qa_chit'})`
+        `[server] Chit API running on http://localhost:${port} (MySQL: ${process.env.DB_NAME ?? 'chitcare_db'})`
       );
     });
   })
