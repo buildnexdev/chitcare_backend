@@ -1,0 +1,26 @@
+import type { RowDataPacket } from 'mysql2/promise';
+import { pool } from '../../database/db';
+
+let placeCityTableAvailable: boolean | null = null;
+
+export const hasPlaceCityTable = async () => {
+  if (placeCityTableAvailable !== null) return placeCityTableAvailable;
+  try {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT 1 AS ok
+       FROM information_schema.tables
+       WHERE table_schema = DATABASE() AND table_name = 'tblPlaceCity'
+       LIMIT 1`
+    );
+    placeCityTableAvailable = rows.length > 0;
+  } catch {
+    placeCityTableAvailable = false;
+  }
+  return placeCityTableAvailable;
+};
+
+export const cityNameSelect = (alias: string) =>
+  `COALESCE(pc.city_name, ${alias}.city_name) AS city_display_name`;
+
+export const cityJoinClause = (alias: string) =>
+  `LEFT JOIN tblPlaceCity pc ON pc.city_id = ${alias}.city_id`;

@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS tblChitGroup (
+  group_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  group_code VARCHAR(30) NOT NULL,
+  group_name VARCHAR(150) NOT NULL,
+  branch_id BIGINT NOT NULL,
+  chit_type VARCHAR(50) NOT NULL,
+  group_category VARCHAR(50) NULL,
+  number_of_members INT NOT NULL,
+  group_start_date DATE NOT NULL,
+  group_end_date DATE NOT NULL,
+  group_status VARCHAR(30) NOT NULL DEFAULT 'Draft',
+  description TEXT NULL,
+  has_transactions TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by BIGINT NULL,
+  UNIQUE KEY uq_chit_group_code (group_code),
+  INDEX idx_chit_group_branch (branch_id),
+  INDEX idx_chit_group_status (group_status),
+  INDEX idx_chit_group_type (chit_type),
+  INDEX idx_chit_group_dates (group_start_date, group_end_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS tblBranch (
+  branchID INT AUTO_INCREMENT PRIMARY KEY,
+  branchCode VARCHAR(40) NOT NULL,
+  branchName VARCHAR(150) NOT NULL,
+  branchPhoneNumber VARCHAR(20) NULL,
+  branchMailId VARCHAR(255) NULL,
+  branchAddressLine1 VARCHAR(255) NULL,
+  branchAddressLine2 VARCHAR(255) NULL,
+  branchPincode VARCHAR(12) NULL,
+  branchCity VARCHAR(100) NULL,
+  branchState VARCHAR(100) NULL,
+  branchCountry VARCHAR(100) NULL,
+  branchManagerID INT NULL,
+  isActive TINYINT(1) NOT NULL DEFAULT 1,
+  isPublish TINYINT(1) NOT NULL DEFAULT 0,
+  createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_branch_code (branchCode),
+  INDEX idx_branch_name (branchName),
+  INDEX idx_branch_pincode (branchPincode),
+  INDEX idx_branch_manager (branchManagerID)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

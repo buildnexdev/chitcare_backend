@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS tblPlaceCity (
+  city_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  city_code VARCHAR(30) NOT NULL,
+  city_name VARCHAR(150) NOT NULL,
+  country_id BIGINT NOT NULL,
+  state_id BIGINT NOT NULL,
+  district_id BIGINT NOT NULL,
+  city_short_code VARCHAR(30) NULL,
+  pincode VARCHAR(10) NULL,
+  status ENUM('Active', 'Inactive') NOT NULL DEFAULT 'Active',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by BIGINT NULL,
+  UNIQUE KEY uq_place_city_code (city_code),
+  INDEX idx_place_city_country (country_id),
+  INDEX idx_place_city_state (state_id),
+  INDEX idx_place_city_district (district_id),
+  INDEX idx_place_city_name (city_name),
+  INDEX idx_place_city_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

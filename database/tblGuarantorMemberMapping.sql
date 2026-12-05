@@ -1,0 +1,22 @@
+﻿CREATE TABLE IF NOT EXISTS tblGuarantorMemberMapping (
+  mapping_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  guarantor_id BIGINT NOT NULL,
+  member_id BIGINT NOT NULL,
+  chit_group_id BIGINT NOT NULL,
+  ticket_id BIGINT NULL,
+  ticket_number VARCHAR(30) NULL,
+  relationship VARCHAR(50) NOT NULL,
+  guarantee_amount DECIMAL(14,2) NOT NULL,
+  guarantee_date DATE NOT NULL,
+  mapping_status VARCHAR(20) NOT NULL DEFAULT 'Pending',
+  approved_by BIGINT NULL,
+  approved_at DATETIME NULL,
+  remarks TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_gmm_guarantor (guarantor_id),
+  INDEX idx_gmm_member (member_id),
+  INDEX idx_gmm_group (chit_group_id),
+  INDEX idx_gmm_status (mapping_status),
+  UNIQUE KEY uq_gmm_unique (guarantor_id, member_id, chit_group_id, ticket_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

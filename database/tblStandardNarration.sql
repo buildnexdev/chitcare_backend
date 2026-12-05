@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS tblStandardNarration (
+  narration_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  narration_code VARCHAR(30) NOT NULL,
+  narration_title VARCHAR(200) NOT NULL,
+  narration_type VARCHAR(40) NOT NULL,
+  narration_template TEXT NOT NULL,
+  description TEXT NULL,
+  branch_scope VARCHAR(30) NOT NULL DEFAULT 'All Branches',
+  is_default TINYINT(1) NOT NULL DEFAULT 0,
+  allow_manual_editing TINYINT(1) NOT NULL DEFAULT 1,
+  display_order INT NULL,
+  effective_from DATE NULL,
+  effective_to DATE NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'Active',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by BIGINT NULL,
+  UNIQUE KEY uq_standard_narration_code (narration_code),
+  INDEX idx_standard_narration_type (narration_type),
+  INDEX idx_standard_narration_status (status),
+  INDEX idx_standard_narration_default (is_default),
+  INDEX idx_standard_narration_scope (branch_scope)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

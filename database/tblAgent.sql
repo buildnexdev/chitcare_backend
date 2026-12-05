@@ -1,0 +1,23 @@
+﻿CREATE TABLE IF NOT EXISTS tblAgent (
+  agent_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  agent_code VARCHAR(30) NOT NULL,
+  agent_type VARCHAR(20) NOT NULL DEFAULT 'Individual',
+  agent_name VARCHAR(150) NOT NULL,
+  father_husband_name VARCHAR(150) NULL,
+  gender VARCHAR(20) NULL,
+  date_of_birth DATE NULL,
+  marital_status VARCHAR(30) NULL,
+  mobile_number VARCHAR(15) NOT NULL,
+  alternate_mobile VARCHAR(15) NULL,
+  email VARCHAR(150) NULL,
+  profile_photo_file_name VARCHAR(255) NULL,
+  joining_date DATE NOT NULL,
+  agent_status VARCHAR(20) NOT NULL DEFAULT 'Active',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by BIGINT NULL,
+  UNIQUE KEY uq_agent_code (agent_code),
+  INDEX idx_agent_status (agent_status),
+  INDEX idx_agent_mobile (mobile_number),
+  INDEX idx_agent_joining (joining_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

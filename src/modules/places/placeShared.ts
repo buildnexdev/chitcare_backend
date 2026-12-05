@@ -1,0 +1,154 @@
+import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { pool } from '../../database/db';
+import { AppError } from '../../shared/AppError';
+
+export type PlaceStatus = 'Active' | 'Inactive';
+
+export const emptyToNull = (value: unknown) => {
+  if (value === undefined || value === null || value === '') return null;
+  return String(value).trim();
+};
+
+export const intOrNull = (value: unknown) => {
+  if (value === undefined || value === null || value === '') return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+
+export const parseStatus = (value: unknown, fallback: PlaceStatus = 'Active'): PlaceStatus => {
+  const normalized = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  if (normalized === 'inactive' || normalized === '0' || normalized === 'false') return 'Inactive';
+  if (normalized === 'active' || normalized === '1' || normalized === 'true') return 'Active';
+  return fallback;
+};
+
+export const generateSequentialCode = async (
+  connection: PoolConnection,
+  table: string,
+  prefix: string,
+  digits = 3
+) => {
+  const [rows] = await connection.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS total FROM ${table}`
+  );
+  const next = Number(rows[0]?.total ?? 0) + 1;
+  return `${prefix}${String(next).padStart(digits, '0')}`;
+};
+
+export const assertUniqueNameInScope = async (
+  table: string,
+  nameColumn: string,
+  name: string,
+  scope: Array<{ column: string; value: number }>,
+  excludeId?: { column: string; value: number }
+) => {
+  const filters: string[] = [];
+  const params: Array<string | number> = [];
+
+  for (const item of scope) {
+    filters.push(`${item.column} = ?`);
+    params.push(item.value);
+  }
+  filters.push(`${nameColumn} = ?`);
+  params.push(name);
+
+  if (excludeId) {
+    filters.push(`${excludeId.column} <> ?`);
+    params.push(excludeId.value);
+  }
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT 1 AS found FROM ${table} WHERE ${filters.join(' AND ')} LIMIT 1`,
+    params
+  );
+
+  if (rows[0]) {
+    throw AppError.exists(`A record with this name already exists in the selected scope.`);
+  }
+};
+
+export const ensureCountry = async (countryId: number) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT country_id, country_name FROM tblPlaceCountry WHERE country_id = ? LIMIT 1`,
+    [countryId]
+  );
+  if (!rows[0]) {
+    throw AppError.validation('Country not found.');
+  }
+  return rows[0];
+};
+
+export const ensureState = async (stateId: number, countryId?: number) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT state_id, state_name, country_id FROM tblPlaceState WHERE state_id = ? LIMIT 1`,
+    [stateId]
+  );
+  if (!rows[0]) {
+    throw AppError.validation('State not found.');
+  }
+  if (countryId && Number(rows[0].country_id) !== countryId) {
+    throw AppError.validation('State does not belong to the selected country.');
+  }
+  return rows[0];
+};
+
+export const ensureDistrict = async (districtId: number, stateId?: number, countryId?: number) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT district_id, district_name, state_id, country_id
+     FROM tblPlaceDistrict WHERE district_id = ? LIMIT 1`,
+    [districtId]
+  );
+  if (!rows[0]) {
+    throw AppError.validation('District not found.');
+  }
+  if (stateId && Number(rows[0].state_id) !== stateId) {
+    throw AppError.validation('District does not belong to the selected state.');
+  }
+  if (countryId && Number(rows[0].country_id) !== countryId) {
+    throw AppError.validation('District does not belong to the selected country.');
+  }
+  return rows[0];
+};
+
+export const ensureCity = async (
+  cityId: number,
+  districtId?: number,
+  stateId?: number,
+  countryId?: number
+) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT city_id, city_name, district_id, state_id, country_id
+     FROM tblPlaceCity WHERE city_id = ? LIMIT 1`,
+    [cityId]
+  );
+  if (!rows[0]) {
+    throw AppError.validation('City not found.');
+  }
+  if (districtId && Number(rows[0].district_id) !== districtId) {
+    throw AppError.validation('City does not belong to the selected district.');
+  }
+  if (stateId && Number(rows[0].state_id) !== stateId) {
+    throw AppError.validation('City does not belong to the selected state.');
+  }
+  if (countryId && Number(rows[0].country_id) !== countryId) {
+    throw AppError.validation('City does not belong to the selected country.');
+  }
+  return rows[0];
+};
+
+export const ensurePlaceRoute = async (routeId: number, cityId?: number) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT route_id, route_name, city_id, district_id, state_id, country_id
+     FROM tblPlaceRoute WHERE route_id = ? LIMIT 1`,
+    [routeId]
+  );
+  if (!rows[0]) {
+    throw AppError.validation('Place route not found.');
+  }
+  if (cityId && Number(rows[0].city_id) !== cityId) {
+    throw AppError.validation('Route does not belong to the selected city.');
+  }
+  return rows[0];
+};

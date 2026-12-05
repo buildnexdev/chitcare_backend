@@ -1,0 +1,13 @@
+﻿CREATE TABLE IF NOT EXISTS tblAccountTaxDetail (
+  tax_detail_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  account_id BIGINT NOT NULL,
+  gst_applicable TINYINT(1) NOT NULL DEFAULT 0,
+  gstin VARCHAR(20) NULL,
+  pan_number VARCHAR(20) NULL,
+  tds_applicable TINYINT(1) NOT NULL DEFAULT 0,
+  tds_section VARCHAR(30) NULL,
+  tax_registration_type VARCHAR(50) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_account_tax (account_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

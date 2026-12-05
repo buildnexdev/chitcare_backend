@@ -1,0 +1,55 @@
+CREATE TABLE IF NOT EXISTS tblUser (
+  UserId INT AUTO_INCREMENT PRIMARY KEY,
+  UserName VARCHAR(100) NOT NULL UNIQUE,
+  Email VARCHAR(255) NULL,
+  FullName VARCHAR(150) NULL,
+  PhoneNumber VARCHAR(20) NULL,
+  Role VARCHAR(50) NOT NULL DEFAULT 'User',
+  IsActive TINYINT(1) NOT NULL DEFAULT 1,
+  CreatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UpdatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_user_active (IsActive),
+  INDEX idx_user_email (Email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS tblUserPassword (
+  PasswordId INT AUTO_INCREMENT PRIMARY KEY,
+  UserId INT NOT NULL,
+  PasswordHash VARCHAR(255) NOT NULL,
+  IsCurrent TINYINT(1) NOT NULL DEFAULT 1,
+  CreatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_user_password_user
+    FOREIGN KEY (UserId) REFERENCES tblUser(UserId)
+    ON DELETE CASCADE,
+  INDEX idx_password_user_current (UserId, IsCurrent)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS tblToken (
+  TokenId INT AUTO_INCREMENT PRIMARY KEY,
+  UserId INT NOT NULL,
+  Token TEXT NOT NULL,
+  ExpiresAt DATETIME NOT NULL,
+  IsRevoked TINYINT(1) NOT NULL DEFAULT 0,
+  CreatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_token_user
+    FOREIGN KEY (UserId) REFERENCES tblUser(UserId)
+    ON DELETE CASCADE,
+  INDEX idx_token_user (UserId),
+  INDEX idx_token_expires (ExpiresAt),
+  INDEX idx_token_revoked (IsRevoked)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS tblHrRecord (
+  RecordId VARCHAR(36) PRIMARY KEY,
+  Resource VARCHAR(40) NOT NULL,
+  Status VARCHAR(40) NULL,
+  UniqueKey VARCHAR(160) NULL,
+  Payload JSON NOT NULL,
+  CreatedBy INT NULL,
+  UpdatedBy INT NULL,
+  CreatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UpdatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_hr_resource_status (Resource, Status, CreatedAt),
+  INDEX idx_hr_resource_updated (Resource, UpdatedAt),
+  UNIQUE KEY uq_hr_resource_uniquekey (Resource, UniqueKey)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

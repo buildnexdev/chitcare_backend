@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS tblRoute (
+  route_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  route_code VARCHAR(30) NOT NULL,
+  route_name VARCHAR(100) NOT NULL,
+  branch_id BIGINT NOT NULL,
+  route_type VARCHAR(30) NULL,
+  assigned_agent_id BIGINT NULL,
+  start_location VARCHAR(255) NULL,
+  end_location VARCHAR(255) NULL,
+  estimated_distance DECIMAL(10,2) NULL,
+  estimated_duration INT NULL,
+  description TEXT NULL,
+  status ENUM('Active', 'Inactive') NOT NULL DEFAULT 'Active',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by BIGINT NULL,
+  UNIQUE KEY uq_route_code (route_code),
+  INDEX idx_route_name (route_name),
+  INDEX idx_route_branch (branch_id),
+  INDEX idx_route_agent (assigned_agent_id),
+  INDEX idx_route_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS tblAdvocate (
+  advocate_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  advocate_code VARCHAR(30) NOT NULL,
+  advocate_name VARCHAR(150) NOT NULL,
+  advocate_short VARCHAR(50) NOT NULL,
+  branch_id BIGINT NOT NULL,
+  appointment_date DATE NOT NULL,
+  city_id BIGINT NULL,
+  city_name VARCHAR(100) NULL,
+  address TEXT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'Active',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_by BIGINT NULL,
+  UNIQUE KEY uq_advocate_code (advocate_code),
+  INDEX idx_advocate_branch (branch_id),
+  INDEX idx_advocate_status (status),
+  INDEX idx_advocate_appointment (appointment_date),
+  INDEX idx_advocate_city (city_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,0 +1,40 @@
+import type { NextFunction, Request, Response } from 'express';
+import { AppError } from '../shared/AppError';
+import { ApiStatus } from '../shared/apiStatus';
+import { sendApiResponse } from '../shared/apiResponse';
+
+export const asyncHandler =
+  (handler: (request: Request, response: Response, next: NextFunction) => Promise<unknown>) =>
+  (request: Request, response: Response, next: NextFunction) => {
+    Promise.resolve(handler(request, response, next)).catch(next);
+  };
+
+export const notFoundHandler = (_request: Request, _response: Response, next: NextFunction) => {
+  next(AppError.notFound('API endpoint not found.'));
+};
+
+export const errorHandler = (
+  error: unknown,
+  _request: Request,
+  response: Response,
+  next: NextFunction
+) => {
+  if (response.headersSent) {
+    next(error);
+    return;
+  }
+
+  if (error instanceof AppError) {
+    sendApiResponse(response, error.status, error.message, error.data);
+    return;
+  }
+
+  const mysqlCode = (error as { code?: string })?.code;
+  if (mysqlCode === 'ER_DUP_ENTRY') {
+    sendApiResponse(response, ApiStatus.ALREADY_EXISTS, 'Already exists');
+    return;
+  }
+
+  console.error('Unhandled API error:', error);
+  sendApiResponse(response, ApiStatus.SERVER_ERROR, 'Server error');
+};
