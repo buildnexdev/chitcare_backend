@@ -24,7 +24,7 @@ router.get(
   '/catalog',
   asyncHandler(async (_request, response) => {
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT module_key, module_name, page_key, page_name
+      `SELECT module_key, module_name, sub_module_key, sub_module_name, page_key, page_name
        FROM tblPermission
        WHERE status = 'Active'
        ORDER BY sort_order ASC, permission_id ASC`
@@ -54,7 +54,7 @@ router.get(
         });
       }
       const module = modules.get(moduleKey)!;
-      const subModule = titleCase(pageKey.split('-')[0] || moduleName);
+      const subModule = String(row.sub_module_name || titleCase(pageKey.split('-')[0] || moduleName));
       if (!module.subModules.has(subModule)) {
         module.subModules.set(subModule, { subModule, screens: [] });
       }

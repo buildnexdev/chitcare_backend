@@ -32,6 +32,16 @@ const dateOrNull = (value: unknown) => {
   return text;
 };
 
+const formatMemberCode = (memberId: number) => `MEM-${String(memberId).padStart(6, '0')}`;
+
+const peekNextMemberCode = async () => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT COALESCE(MAX(member_id), 0) + 1 AS nextId FROM tblMember`
+  );
+  const nextId = Number(rows[0]?.nextId ?? 1) || 1;
+  return { nextMemberId: nextId, memberCode: formatMemberCode(nextId) };
+};
+
 const mapListMember = (row: RowDataPacket) => ({
   memberId: Number(row.member_id),
   memberCode: row.member_code,
@@ -54,6 +64,10 @@ const mapListMember = (row: RowDataPacket) => ({
   kycStatus: row.kyc_status ?? 'Pending',
   chitGroups: Number(row.chit_groups ?? 0),
   status: row.status,
+  isActive: row.isActive === undefined || row.isActive === null ? true : Boolean(row.isActive),
+  isPublish: row.isPublish === undefined || row.isPublish === null ? true : Boolean(row.isPublish),
+  createdBy: row.created_by ? Number(row.created_by) : null,
+  updatedBy: row.updated_by ? Number(row.updated_by) : null,
 });
 
 router.use(requireAuthentication);
@@ -174,6 +188,42 @@ router.get(
     }
 
     sendSuccess(response, data);
+  })
+);
+
+router.get(
+  '/next-code',
+  asyncHandler(async (_request, response) => {
+    const next = await peekNextMemberCode();
+    sendSuccess(response, next);
+  })
+);
+
+router.get(
+  '/check-mobile',
+  asyncHandler(async (request, response) => {
+    const mobile = emptyToNull(request.query.mobile);
+    if (!mobile || !/^\d{10}$/.test(mobile)) {
+      throw AppError.validation('Enter a valid 10-digit mobile number.');
+    }
+    const excludeId = intOrNull(request.query.excludeMemberId);
+    const params: Array<string | number> = [mobile];
+    let sql = `SELECT member_id, member_code, member_name, mobile_number
+               FROM tblMember WHERE mobile_number = ?`;
+    if (excludeId) {
+      sql += ` AND member_id <> ?`;
+      params.push(excludeId);
+    }
+    sql += ` LIMIT 1`;
+    const [rows] = await pool.query<RowDataPacket[]>(sql, params);
+    const existing = rows[0];
+    sendSuccess(response, {
+      exists: Boolean(existing),
+      memberId: existing ? Number(existing.member_id) : null,
+      memberCode: existing?.member_code ?? null,
+      memberName: existing?.member_name ?? null,
+      mobileNumber: mobile,
+    });
   })
 );
 
@@ -438,13 +488,12 @@ router.post(
   '/',
   asyncHandler(async (request, response) => {
     const body = request.body ?? {};
-    const memberCode = emptyToNull(body.memberCode);
     const memberName = emptyToNull(body.memberName);
     const mobileNumber = emptyToNull(body.mobileNumber);
     const branchId = intOrNull(body.branchId);
 
-    if (!memberCode || !memberName || !mobileNumber || !branchId) {
-      throw AppError.validation('Member code, name, mobile number, and branch are required.');
+    if (!memberName || !mobileNumber || !branchId) {
+      throw AppError.validation('Member name, mobile number, and branch are required.');
     }
 
     const aadhaar = emptyToNull((body.kyc as Record<string, unknown> | undefined)?.aadhaarNumber);
@@ -455,14 +504,18 @@ router.post(
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
+      const actorId = request.user?.userId ?? null;
+      const isActive = body.isActive === false || body.isActive === 0 ? 0 : 1;
+      const tempCode = `TMP-${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblMember (
            member_code, member_type, member_name, father_husband_name, gender, date_of_birth,
            marital_status, occupation, mobile_number, alternate_mobile, email,
-           branch_id, area_id, agent_id, route_id, registration_date, status, remarks, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           branch_id, area_id, agent_id, route_id, registration_date, status, remarks,
+           isActive, isPublish, created_by, updated_by
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          memberCode,
+          tempCode,
           emptyToNull(body.memberType) ?? 'Individual',
           memberName,
           emptyToNull(body.fatherHusbandName),
@@ -480,14 +533,22 @@ router.post(
           dateOrNull(body.registrationDate) ?? new Date().toISOString().slice(0, 10),
           emptyToNull(body.status) ?? 'Active',
           emptyToNull(body.remarks),
-          request.user?.userId ?? null,
+          isActive,
+          1,
+          actorId,
+          actorId,
         ]
       );
 
       const memberId = Number(result.insertId);
+      const memberCode = formatMemberCode(memberId);
+      await connection.query(
+        `UPDATE tblMember SET member_code = ? WHERE member_id = ?`,
+        [memberCode, memberId]
+      );
       await upsertRelated(connection, memberId, body);
       await connection.commit();
-      sendSuccess(response, { memberId }, 'Member created successfully');
+      sendSuccess(response, { memberId, memberCode }, 'Member created successfully');
     } catch (error: unknown) {
       await connection.rollback();
       if ((error as { code?: string })?.code === 'ER_DUP_ENTRY') {
@@ -509,13 +570,12 @@ router.put(
     }
 
     const body = request.body ?? {};
-    const memberCode = emptyToNull(body.memberCode);
     const memberName = emptyToNull(body.memberName);
     const mobileNumber = emptyToNull(body.mobileNumber);
     const branchId = intOrNull(body.branchId);
 
-    if (!memberCode || !memberName || !mobileNumber || !branchId) {
-      throw AppError.validation('Member code, name, mobile number, and branch are required.');
+    if (!memberName || !mobileNumber || !branchId) {
+      throw AppError.validation('Member name, mobile number, and branch are required.');
     }
 
     const aadhaar = emptyToNull((body.kyc as Record<string, unknown> | undefined)?.aadhaarNumber);
@@ -526,16 +586,18 @@ router.put(
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
+      const actorId = request.user?.userId ?? null;
+      const isActive = body.isActive === false || body.isActive === 0 ? 0 : 1;
       const [result] = await connection.query<ResultSetHeader>(
         `UPDATE tblMember
-         SET member_code = ?, member_type = ?, member_name = ?, father_husband_name = ?,
+         SET member_type = ?, member_name = ?, father_husband_name = ?,
              gender = ?, date_of_birth = ?, marital_status = ?, occupation = ?,
              mobile_number = ?, alternate_mobile = ?, email = ?, branch_id = ?,
              area_id = ?, agent_id = ?, route_id = ?, registration_date = ?,
-             status = ?, remarks = ?, updated_at = CURRENT_TIMESTAMP
+             status = ?, remarks = ?, isActive = ?, isPublish = 1,
+             updated_by = ?, updated_at = CURRENT_TIMESTAMP
          WHERE member_id = ?`,
         [
-          memberCode,
           emptyToNull(body.memberType) ?? 'Individual',
           memberName,
           emptyToNull(body.fatherHusbandName),
@@ -553,6 +615,8 @@ router.put(
           dateOrNull(body.registrationDate),
           emptyToNull(body.status) ?? 'Active',
           emptyToNull(body.remarks),
+          isActive,
+          actorId,
           memberId,
         ]
       );
@@ -587,9 +651,9 @@ router.patch(
 
     const [result] = await pool.query<ResultSetHeader>(
       `UPDATE tblMember
-       SET status = 'Inactive', updated_at = CURRENT_TIMESTAMP
+       SET status = 'Inactive', isActive = 0, updated_by = ?, updated_at = CURRENT_TIMESTAMP
        WHERE member_id = ?`,
-      [memberId]
+      [request.user?.userId ?? null, memberId]
     );
 
     if (result.affectedRows === 0) {

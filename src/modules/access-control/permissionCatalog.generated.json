@@ -1,0 +1,1730 @@
+[
+  {
+    "moduleKey": "masters",
+    "moduleName": "Masters",
+    "subModules": [
+      {
+        "subModuleKey": "members",
+        "subModuleName": "Members",
+        "pages": [
+          {
+            "pageKey": "masters-chit-group-management-add",
+            "pageName": "Chit Group Entry",
+            "path": "/masters/chit-group-management/add"
+          },
+          {
+            "pageKey": "masters-chit-group-management",
+            "pageName": "Chit Group Entry List",
+            "path": "/masters/chit-group-management"
+          },
+          {
+            "pageKey": "masters-member-management-add",
+            "pageName": "Member Registration",
+            "path": "/masters/member-management/add"
+          },
+          {
+            "pageKey": "masters-member-management",
+            "pageName": "Member Registration List",
+            "path": "/masters/member-management"
+          },
+          {
+            "pageKey": "masters-members-enrolment-entry",
+            "pageName": "Enrolment Entry",
+            "path": "/masters/members/enrolment-entry"
+          },
+          {
+            "pageKey": "masters-members-enrolment-entry-list",
+            "pageName": "Enrolment Entry List",
+            "path": "/masters/members/enrolment-entry-list"
+          },
+          {
+            "pageKey": "masters-members-self-chit-entry",
+            "pageName": "Self Chit Entry",
+            "path": "/masters/members/self-chit-entry"
+          },
+          {
+            "pageKey": "masters-members-self-chit-entry-list",
+            "pageName": "Self Chit Entry List",
+            "path": "/masters/members/self-chit-entry-list"
+          },
+          {
+            "pageKey": "chit-group-pso-information",
+            "pageName": "PSO Information",
+            "path": "/chit-group/pso-information"
+          },
+          {
+            "pageKey": "chit-group-fdr-information",
+            "pageName": "FDR Information",
+            "path": "/chit-group/fdr-information"
+          },
+          {
+            "pageKey": "chit-group-group-commencement",
+            "pageName": "Group Commencement",
+            "path": "/chit-group/group-commencement"
+          },
+          {
+            "pageKey": "chit-group-group-subscribers",
+            "pageName": "Group Subscribers",
+            "path": "/chit-group/group-subscribers"
+          },
+          {
+            "pageKey": "chit-group-group-account-statement",
+            "pageName": "Group Account Statement",
+            "path": "/chit-group/group-account-statement"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "guarantors",
+        "subModuleName": "Guarantors",
+        "pages": [
+          {
+            "pageKey": "masters-guarantor-management-add",
+            "pageName": "Guarantors Registration",
+            "path": "/masters/guarantor-management/add"
+          },
+          {
+            "pageKey": "masters-guarantor-management",
+            "pageName": "Guarantors Registration List",
+            "path": "/masters/guarantor-management"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "agent",
+        "subModuleName": "Agent",
+        "pages": [
+          {
+            "pageKey": "masters-agent-management-add",
+            "pageName": "Agent Registration",
+            "path": "/masters/agent-management/add"
+          },
+          {
+            "pageKey": "masters-agent-management",
+            "pageName": "Agent Registration List",
+            "path": "/masters/agent-management"
+          },
+          {
+            "pageKey": "masters-agent-management-opening-balance",
+            "pageName": "Agent Opening Balance Entry",
+            "path": "/masters/agent-management/opening-balance"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "accounts",
+        "subModuleName": "Accounts",
+        "pages": [
+          {
+            "pageKey": "masters-account-groups-add",
+            "pageName": "Account Group",
+            "path": "/masters/account-groups/add"
+          },
+          {
+            "pageKey": "masters-account-groups",
+            "pageName": "Account Group List",
+            "path": "/masters/account-groups"
+          },
+          {
+            "pageKey": "masters-accounts-add",
+            "pageName": "Account",
+            "path": "/masters/accounts/add"
+          },
+          {
+            "pageKey": "masters-accounts",
+            "pageName": "Account List",
+            "path": "/masters/accounts"
+          },
+          {
+            "pageKey": "masters-cost-categories-add",
+            "pageName": "Cost Category Entry",
+            "path": "/masters/cost-categories/add"
+          },
+          {
+            "pageKey": "masters-cost-categories",
+            "pageName": "Cost Category Entry List",
+            "path": "/masters/cost-categories"
+          },
+          {
+            "pageKey": "masters-cost-centers-add",
+            "pageName": "Cost Center",
+            "path": "/masters/cost-centers/add"
+          },
+          {
+            "pageKey": "masters-cost-centers",
+            "pageName": "Cost Center List",
+            "path": "/masters/cost-centers"
+          },
+          {
+            "pageKey": "masters-standard-narrations-add",
+            "pageName": "Standard Narration",
+            "path": "/masters/standard-narrations/add"
+          },
+          {
+            "pageKey": "masters-standard-narrations",
+            "pageName": "Standard Narration List",
+            "path": "/masters/standard-narrations"
+          },
+          {
+            "pageKey": "masters-transaction-types-add",
+            "pageName": "Transaction Type",
+            "path": "/masters/transaction-types/add"
+          },
+          {
+            "pageKey": "masters-transaction-types",
+            "pageName": "Transactions Types List",
+            "path": "/masters/transaction-types"
+          },
+          {
+            "pageKey": "masters-account-budgets-add",
+            "pageName": "Account Budget",
+            "path": "/masters/account-budgets/add"
+          },
+          {
+            "pageKey": "masters-account-budgets",
+            "pageName": "Account Budget List",
+            "path": "/masters/account-budgets"
+          },
+          {
+            "pageKey": "masters-accounts-account-tree",
+            "pageName": "Account Tree",
+            "path": "/masters/accounts/account-tree"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "staff",
+        "subModuleName": "Staff",
+        "pages": [
+          {
+            "pageKey": "masters-staff-management-new",
+            "pageName": "Staff Creation",
+            "path": "/masters/staff-management/new"
+          },
+          {
+            "pageKey": "masters-staff-management",
+            "pageName": "Staff Creation Entry List",
+            "path": "/masters/staff-management"
+          },
+          {
+            "pageKey": "masters-tr-book-entries-new",
+            "pageName": "TR Book Entry",
+            "path": "/masters/tr-book-entries/new"
+          },
+          {
+            "pageKey": "masters-tr-book-entries",
+            "pageName": "TR Book Entry List",
+            "path": "/masters/tr-book-entries"
+          },
+          {
+            "pageKey": "masters-tr-book-issues-new",
+            "pageName": "TR Book Issue",
+            "path": "/masters/tr-book-issues/new"
+          },
+          {
+            "pageKey": "masters-tr-book-issues",
+            "pageName": "TR Book Issue List",
+            "path": "/masters/tr-book-issues"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "suite-file",
+        "subModuleName": "Suite File",
+        "pages": [
+          {
+            "pageKey": "suite-file-masters-courts-add",
+            "pageName": "Court Entry",
+            "path": "/suite-file-masters/courts/add"
+          },
+          {
+            "pageKey": "suite-file-masters-courts",
+            "pageName": "Court Entry List",
+            "path": "/suite-file-masters/courts"
+          },
+          {
+            "pageKey": "suite-file-masters-advocates-add",
+            "pageName": "Advocate Entry",
+            "path": "/suite-file-masters/advocates/add"
+          },
+          {
+            "pageKey": "suite-file-masters-advocates",
+            "pageName": "Advocate Entry List",
+            "path": "/suite-file-masters/advocates"
+          },
+          {
+            "pageKey": "suite-file-masters-suit-causes-add",
+            "pageName": "Suite Cause Entry",
+            "path": "/suite-file-masters/suit-causes/add"
+          },
+          {
+            "pageKey": "suite-file-masters-suit-causes",
+            "pageName": "Suite Cause Entry List",
+            "path": "/suite-file-masters/suit-causes"
+          },
+          {
+            "pageKey": "suite-file-masters-legal-handovers-add",
+            "pageName": "Hand Over To Legal Department Entry",
+            "path": "/suite-file-masters/legal-handovers/add"
+          },
+          {
+            "pageKey": "suite-file-masters-legal-handovers",
+            "pageName": "Hand Over To Legal Department Entry List",
+            "path": "/suite-file-masters/legal-handovers"
+          },
+          {
+            "pageKey": "suite-file-masters-suit-files-add",
+            "pageName": "Suite File Info Entry",
+            "path": "/suite-file-masters/suit-files/add"
+          },
+          {
+            "pageKey": "suite-file-masters-suit-files",
+            "pageName": "Suite File Entry Info List",
+            "path": "/suite-file-masters/suit-files"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "places",
+        "subModuleName": "Places",
+        "pages": [
+          {
+            "pageKey": "places-countries-add",
+            "pageName": "New Country Creation Entry",
+            "path": "/places/countries/add"
+          },
+          {
+            "pageKey": "places-countries",
+            "pageName": "New Country Creation Entry List",
+            "path": "/places/countries"
+          },
+          {
+            "pageKey": "places-states-add",
+            "pageName": "New State Creation Entry",
+            "path": "/places/states/add"
+          },
+          {
+            "pageKey": "places-states",
+            "pageName": "New State Creation Entry List",
+            "path": "/places/states"
+          },
+          {
+            "pageKey": "places-districts-add",
+            "pageName": "New District Creation Entry",
+            "path": "/places/districts/add"
+          },
+          {
+            "pageKey": "places-districts",
+            "pageName": "New District Creation Entry List",
+            "path": "/places/districts"
+          },
+          {
+            "pageKey": "places-cities-add",
+            "pageName": "New City Creation Entry",
+            "path": "/places/cities/add"
+          },
+          {
+            "pageKey": "places-cities",
+            "pageName": "New City Creation Entry List",
+            "path": "/places/cities"
+          },
+          {
+            "pageKey": "places-routes-add",
+            "pageName": "New Route Creation",
+            "path": "/places/routes/add"
+          },
+          {
+            "pageKey": "places-routes",
+            "pageName": "New Route Creation Entry List",
+            "path": "/places/routes"
+          },
+          {
+            "pageKey": "places-areas-add",
+            "pageName": "New Area Creation",
+            "path": "/places/areas/add"
+          },
+          {
+            "pageKey": "places-areas",
+            "pageName": "New Area Creation Entry List",
+            "path": "/places/areas"
+          },
+          {
+            "pageKey": "places-banks-add",
+            "pageName": "Bank Creation",
+            "path": "/places/banks/add"
+          },
+          {
+            "pageKey": "places-banks",
+            "pageName": "Bank List",
+            "path": "/places/banks"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "banks",
+        "subModuleName": "Banks",
+        "pages": [
+          {
+            "pageKey": "masters-banks-add",
+            "pageName": "Bank Entry",
+            "path": "/masters/banks/add"
+          },
+          {
+            "pageKey": "masters-banks",
+            "pageName": "Bank Entry List",
+            "path": "/masters/banks"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "moduleKey": "transactions",
+    "moduleName": "Transactions",
+    "subModules": [
+      {
+        "subModuleKey": "members",
+        "subModuleName": "Members",
+        "pages": [
+          {
+            "pageKey": "transactions-members-member-receipt-entry",
+            "pageName": "Member Receipt Entry",
+            "path": "/transactions/members/member-receipt-entry"
+          },
+          {
+            "pageKey": "transactions-members-member-receipt-entry-list",
+            "pageName": "Member Receipt Entry List",
+            "path": "/transactions/members/member-receipt-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-daily-receipt-entry",
+            "pageName": "Daily Receipt Entry",
+            "path": "/transactions/members/daily-receipt-entry"
+          },
+          {
+            "pageKey": "transactions-members-daily-receipt-entry-list",
+            "pageName": "Daily Receipt Entry List",
+            "path": "/transactions/members/daily-receipt-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-daily-adj-receipt-entry",
+            "pageName": "Daily Adj Receipt Entry",
+            "path": "/transactions/members/daily-adj-receipt-entry"
+          },
+          {
+            "pageKey": "transactions-members-daily-adj-receipt-entry-list",
+            "pageName": "Daily Adj Receipt Entry List",
+            "path": "/transactions/members/daily-adj-receipt-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-self-chit-receipt-entry",
+            "pageName": "Self Chit Receipt Entry",
+            "path": "/transactions/members/self-chit-receipt-entry"
+          },
+          {
+            "pageKey": "transactions-members-self-chit-receipt-entry-list",
+            "pageName": "Self Chit Receipt Entry List",
+            "path": "/transactions/members/self-chit-receipt-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-weekly-receipt-entry",
+            "pageName": "Weekly Receipt Entry",
+            "path": "/transactions/members/weekly-receipt-entry"
+          },
+          {
+            "pageKey": "transactions-members-weekly-receipt-entry-list",
+            "pageName": "Weekly Receipt Entry List",
+            "path": "/transactions/members/weekly-receipt-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-advance-receipt-entry",
+            "pageName": "Advance Receipt Entry",
+            "path": "/transactions/members/advance-receipt-entry"
+          },
+          {
+            "pageKey": "transactions-members-advance-receipt-entry-list",
+            "pageName": "Advance Receipt List",
+            "path": "/transactions/members/advance-receipt-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-member-receipt-entry-mode-adv-20rct-20adj",
+            "pageName": "Advance Receipt Adjustment In Receipt Entry",
+            "path": "/transactions/members/member-receipt-entry?mode=Adv.%20Rct.%20Adj"
+          },
+          {
+            "pageKey": "transactions-members-subscription-refund-entry",
+            "pageName": "Subscription Refund Entry",
+            "path": "/transactions/members/subscription-refund-entry"
+          },
+          {
+            "pageKey": "transactions-members-subscription-refund-entry-list",
+            "pageName": "Subscription Refund Entry List",
+            "path": "/transactions/members/subscription-refund-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-payments-to-sub-ref-entry",
+            "pageName": "Payments To Sub Ref Entry",
+            "path": "/transactions/members/payments-to-sub-ref-entry"
+          },
+          {
+            "pageKey": "transactions-members-payments-to-sub-ref-entry-list",
+            "pageName": "Payments To Sub Ref Entry List",
+            "path": "/transactions/members/payments-to-sub-ref-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-received-cheques",
+            "pageName": "Received Cheques",
+            "path": "/transactions/members/received-cheques"
+          },
+          {
+            "pageKey": "transactions-members-received-cheques-list",
+            "pageName": "Received Cheques List",
+            "path": "/transactions/members/received-cheques-list"
+          },
+          {
+            "pageKey": "transactions-members-issued-cheques",
+            "pageName": "Issued Cheques",
+            "path": "/transactions/members/issued-cheques"
+          },
+          {
+            "pageKey": "transactions-members-issued-cheques-list",
+            "pageName": "Issued Cheques List",
+            "path": "/transactions/members/issued-cheques-list"
+          },
+          {
+            "pageKey": "transactions-members-bid-offer-letter-entry",
+            "pageName": "Bid Offer Letter Entry",
+            "path": "/transactions/members/bid-offer-letter-entry"
+          },
+          {
+            "pageKey": "transactions-members-bid-offer-letter-entry-list",
+            "pageName": "Bid Offer Letter Entry List",
+            "path": "/transactions/members/bid-offer-letter-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-auction-entry",
+            "pageName": "Auction Entry",
+            "path": "/transactions/members/auction-entry"
+          },
+          {
+            "pageKey": "transactions-members-auction-entry-list",
+            "pageName": "Auction Entry List",
+            "path": "/transactions/members/auction-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-bid-payment-entry",
+            "pageName": "Bid Payment Entry",
+            "path": "/transactions/members/bid-payment-entry"
+          },
+          {
+            "pageKey": "transactions-members-bid-payment-entry-list",
+            "pageName": "Bid Payment Entry List",
+            "path": "/transactions/members/bid-payment-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-member-removal-entry",
+            "pageName": "Member Removal Entry",
+            "path": "/transactions/members/member-removal-entry"
+          },
+          {
+            "pageKey": "transactions-members-member-removal-entry-list",
+            "pageName": "Member Removal Entry List",
+            "path": "/transactions/members/member-removal-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-member-transfer-entry",
+            "pageName": "Member Transfer Entry",
+            "path": "/transactions/members/member-transfer-entry"
+          },
+          {
+            "pageKey": "transactions-members-member-transfer-entry-list",
+            "pageName": "Member Transfer Entry List",
+            "path": "/transactions/members/member-transfer-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-payments-to-member-removal-entry",
+            "pageName": "Payments To Member Removal Entry",
+            "path": "/transactions/members/payments-to-member-removal-entry"
+          },
+          {
+            "pageKey": "transactions-members-payments-to-member-removal-entry-list",
+            "pageName": "Payments To Member Removal Entry List",
+            "path": "/transactions/members/payments-to-member-removal-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-bad-debit-declaration-entry",
+            "pageName": "Bad Debit Declaration Entry",
+            "path": "/transactions/members/bad-debit-declaration-entry"
+          },
+          {
+            "pageKey": "transactions-members-bad-debit-declaration-entry-list",
+            "pageName": "Bad Debits Declaration Entry List",
+            "path": "/transactions/members/bad-debit-declaration-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-bid-advance-entry",
+            "pageName": "Bid Advance Entry",
+            "path": "/transactions/members/bid-advance-entry"
+          },
+          {
+            "pageKey": "transactions-members-bid-advance-entry-list",
+            "pageName": "Bid Advance Entry List",
+            "path": "/transactions/members/bid-advance-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-credit-balance-return-entry",
+            "pageName": "Credit Balance Return Entry",
+            "path": "/transactions/members/credit-balance-return-entry"
+          },
+          {
+            "pageKey": "transactions-members-credit-balance-return-entry-list",
+            "pageName": "Credit Balance Return Entry List",
+            "path": "/transactions/members/credit-balance-return-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-re-allotment-entry",
+            "pageName": "Re allotment Entry",
+            "path": "/transactions/members/re-allotment-entry"
+          },
+          {
+            "pageKey": "transactions-members-re-allotment-entry-list",
+            "pageName": "Re allotment Entry List",
+            "path": "/transactions/members/re-allotment-entry-list"
+          },
+          {
+            "pageKey": "transactions-members-penalties-entry",
+            "pageName": "Penalties Entry",
+            "path": "/transactions/members/penalties-entry"
+          },
+          {
+            "pageKey": "transactions-members-penalties-entry-list",
+            "pageName": "Penalties Entry List",
+            "path": "/transactions/members/penalties-entry-list"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "guarantors",
+        "subModuleName": "Guarantors",
+        "pages": [
+          {
+            "pageKey": "transactions-guarantors-surety-forms-issue-entry",
+            "pageName": "Surety Forms Issue Entry",
+            "path": "/transactions/guarantors/surety-forms-issue-entry"
+          },
+          {
+            "pageKey": "transactions-guarantors-surety-forms-issue-entry-list",
+            "pageName": "Surety Forms Issue Entry List",
+            "path": "/transactions/guarantors/surety-forms-issue-entry-list"
+          },
+          {
+            "pageKey": "transactions-guarantors-surety-forms-submission-entry",
+            "pageName": "Surety Form Submission Entry",
+            "path": "/transactions/guarantors/surety-forms-submission-entry"
+          },
+          {
+            "pageKey": "transactions-guarantors-surety-forms-submission-entry-list",
+            "pageName": "Surety Form Submission Entry List",
+            "path": "/transactions/guarantors/surety-forms-submission-entry-list"
+          },
+          {
+            "pageKey": "transactions-guarantors-surety-forms-approval-entry",
+            "pageName": "Surety Form Approval Entry",
+            "path": "/transactions/guarantors/surety-forms-approval-entry"
+          },
+          {
+            "pageKey": "transactions-guarantors-surety-forms-approval-entry-list",
+            "pageName": "Surety Form Approval Entry List",
+            "path": "/transactions/guarantors/surety-forms-approval-entry-list"
+          },
+          {
+            "pageKey": "transactions-guarantors-chit-pledge-information-entry",
+            "pageName": "Chit Pledge Information Entry",
+            "path": "/transactions/guarantors/chit-pledge-information-entry"
+          },
+          {
+            "pageKey": "transactions-guarantors-chit-pledge-information-entry-list",
+            "pageName": "Chit Pledge Information Entry List",
+            "path": "/transactions/guarantors/chit-pledge-information-entry-list"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "agent",
+        "subModuleName": "Agent",
+        "pages": [
+          {
+            "pageKey": "transactions-agents-agent-commission-bill-entry",
+            "pageName": "Agent Commission Bill Entry",
+            "path": "/transactions/agents/agent-commission-bill-entry"
+          },
+          {
+            "pageKey": "transactions-agents-agent-commission-bill-entry-list",
+            "pageName": "Agent Commission Bill Entry List",
+            "path": "/transactions/agents/agent-commission-bill-entry-list"
+          },
+          {
+            "pageKey": "transactions-agents-agent-commission-payment-entry",
+            "pageName": "Agent Commission Payment Entry",
+            "path": "/transactions/agents/agent-commission-payment-entry"
+          },
+          {
+            "pageKey": "transactions-agents-agent-commission-payment-entry-list",
+            "pageName": "Agent Commission Payment Entry List",
+            "path": "/transactions/agents/agent-commission-payment-entry-list"
+          },
+          {
+            "pageKey": "transactions-agents-agent-advance-payment-entry",
+            "pageName": "Agent Advance Payment Entry",
+            "path": "/transactions/agents/agent-advance-payment-entry"
+          },
+          {
+            "pageKey": "transactions-agents-agent-advance-payment-entry-list",
+            "pageName": "Agent Advance Payment Entry List",
+            "path": "/transactions/agents/agent-advance-payment-entry-list"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "accounts",
+        "subModuleName": "Accounts",
+        "pages": [
+          {
+            "pageKey": "transactions-accounts-cash-receipts",
+            "pageName": "Cash Receipts",
+            "path": "/transactions/accounts/cash-receipts"
+          },
+          {
+            "pageKey": "transactions-accounts-cash-receipts-list",
+            "pageName": "Cash Receipts List",
+            "path": "/transactions/accounts/cash-receipts-list"
+          },
+          {
+            "pageKey": "transactions-accounts-cash-payments",
+            "pageName": "Cash Payments",
+            "path": "/transactions/accounts/cash-payments"
+          },
+          {
+            "pageKey": "transactions-accounts-cash-payments-list",
+            "pageName": "Cash Payments List",
+            "path": "/transactions/accounts/cash-payments-list"
+          },
+          {
+            "pageKey": "transactions-accounts-petty-cash-receipts",
+            "pageName": "Petty Cash Receipts",
+            "path": "/transactions/accounts/petty-cash-receipts"
+          },
+          {
+            "pageKey": "transactions-accounts-petty-cash-receipts-list",
+            "pageName": "Petty Cash Receipts List",
+            "path": "/transactions/accounts/petty-cash-receipts-list"
+          },
+          {
+            "pageKey": "transactions-accounts-petty-cash-payments",
+            "pageName": "Petty Cash Payments",
+            "path": "/transactions/accounts/petty-cash-payments"
+          },
+          {
+            "pageKey": "transactions-accounts-petty-cash-payments-list",
+            "pageName": "Petty Cash Payments List",
+            "path": "/transactions/accounts/petty-cash-payments-list"
+          },
+          {
+            "pageKey": "transactions-accounts-bank-deposit-entry",
+            "pageName": "Bank Deposit Entry",
+            "path": "/transactions/accounts/bank-deposit-entry"
+          },
+          {
+            "pageKey": "transactions-accounts-bank-deposit-entry-list",
+            "pageName": "Bank Deposit Entry List",
+            "path": "/transactions/accounts/bank-deposit-entry-list"
+          },
+          {
+            "pageKey": "transactions-accounts-bank-payments",
+            "pageName": "Bank Payments",
+            "path": "/transactions/accounts/bank-payments"
+          },
+          {
+            "pageKey": "transactions-accounts-bank-payments-list",
+            "pageName": "Bank Payments List",
+            "path": "/transactions/accounts/bank-payments-list"
+          },
+          {
+            "pageKey": "transactions-accounts-journal-voucher",
+            "pageName": "Journal Voucher",
+            "path": "/transactions/accounts/journal-voucher"
+          },
+          {
+            "pageKey": "transactions-accounts-journal-voucher-list",
+            "pageName": "Journal Voucher List",
+            "path": "/transactions/accounts/journal-voucher-list"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "suite-file",
+        "subModuleName": "Suite File",
+        "pages": [
+          {
+            "pageKey": "transactions-suite-file-suite-file-expenses-entry",
+            "pageName": "Suite File Expenses Entry",
+            "path": "/transactions/suite-file/suite-file-expenses-entry"
+          },
+          {
+            "pageKey": "transactions-suite-file-suite-file-expenses-entry-list",
+            "pageName": "Suite File Expenses Entry List",
+            "path": "/transactions/suite-file/suite-file-expenses-entry-list"
+          },
+          {
+            "pageKey": "transactions-suite-file-court-dairy-entry",
+            "pageName": "Court Dairy Particulars Entry",
+            "path": "/transactions/suite-file/court-dairy-entry"
+          },
+          {
+            "pageKey": "transactions-suite-file-court-dairy-entry-list",
+            "pageName": "Court Dairy Particulars Entry List",
+            "path": "/transactions/suite-file/court-dairy-entry-list"
+          },
+          {
+            "pageKey": "transactions-suite-file-decree-details-entry",
+            "pageName": "Decree Details Entry",
+            "path": "/transactions/suite-file/decree-details-entry"
+          },
+          {
+            "pageKey": "transactions-suite-file-decree-details-entry-list",
+            "pageName": "Decree Details Entry List",
+            "path": "/transactions/suite-file/decree-details-entry-list"
+          },
+          {
+            "pageKey": "transactions-suite-file-ep-declaration-entry",
+            "pageName": "E.P Declaration Entry",
+            "path": "/transactions/suite-file/ep-declaration-entry"
+          },
+          {
+            "pageKey": "transactions-suite-file-ep-declaration-entry-list",
+            "pageName": "E.P Declaration Entry List",
+            "path": "/transactions/suite-file/ep-declaration-entry-list"
+          },
+          {
+            "pageKey": "transactions-suite-file-ep-attachments-entry",
+            "pageName": "E.P Attachments Entry",
+            "path": "/transactions/suite-file/ep-attachments-entry"
+          },
+          {
+            "pageKey": "transactions-suite-file-ep-attachments-entry-list",
+            "pageName": "E.P Attachments Entry List",
+            "path": "/transactions/suite-file/ep-attachments-entry-list"
+          },
+          {
+            "pageKey": "transactions-suite-file-suite-file-settlement-entry",
+            "pageName": "Suite File Settlement Entry",
+            "path": "/transactions/suite-file/suite-file-settlement-entry"
+          },
+          {
+            "pageKey": "transactions-suite-file-suite-file-settlement-entry-list",
+            "pageName": "Suite File Settlement Entry List",
+            "path": "/transactions/suite-file/suite-file-settlement-entry-list"
+          },
+          {
+            "pageKey": "transactions-suite-file-ep-closing-entry",
+            "pageName": "E.P Closing Entry",
+            "path": "/transactions/suite-file/ep-closing-entry"
+          },
+          {
+            "pageKey": "transactions-suite-file-ep-closing-entry-list",
+            "pageName": "E.P Closing Entry List",
+            "path": "/transactions/suite-file/ep-closing-entry-list"
+          },
+          {
+            "pageKey": "transactions-suite-file-suite-filed-receipt-entry",
+            "pageName": "Suite Filed Receipt Entry",
+            "path": "/transactions/suite-file/suite-filed-receipt-entry"
+          },
+          {
+            "pageKey": "transactions-suite-file-suite-filed-receipt-entry-list",
+            "pageName": "Suite Filed Receipt Entry List",
+            "path": "/transactions/suite-file/suite-filed-receipt-entry-list"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "pos",
+        "subModuleName": "POS",
+        "pages": [
+          {
+            "pageKey": "transactions-pos-download-file",
+            "pageName": "Download File (POS)",
+            "path": "/transactions/pos/download-file"
+          },
+          {
+            "pageKey": "transactions-pos-upload-file",
+            "pageName": "Upload File (POS)",
+            "path": "/transactions/pos/upload-file"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "moduleKey": "security",
+    "moduleName": "Security",
+    "subModules": [
+      {
+        "subModuleKey": "roles",
+        "subModuleName": "Roles",
+        "pages": [
+          {
+            "pageKey": "user-access-role-management-add",
+            "pageName": "Roles Entry",
+            "path": "/user-access/role-management/add"
+          },
+          {
+            "pageKey": "user-access-role-management",
+            "pageName": "Roles Entry List",
+            "path": "/user-access/role-management"
+          },
+          {
+            "pageKey": "user-access-user-access-control",
+            "pageName": "Role Permission Entry",
+            "path": "/user-access/user-access-control"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "users",
+        "subModuleName": "Users",
+        "pages": [
+          {
+            "pageKey": "user-access-login-history",
+            "pageName": "Login History",
+            "path": "/user-access/login-history"
+          },
+          {
+            "pageKey": "user-access-audit-logs",
+            "pageName": "Audit Logs",
+            "path": "/user-access/audit-logs"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "moduleKey": "utilities",
+    "moduleName": "Utilities",
+    "subModules": [
+      {
+        "subModuleKey": "general",
+        "subModuleName": "General",
+        "pages": [
+          {
+            "pageKey": "organization-branch-management-add",
+            "pageName": "Branch Entry",
+            "path": "/organization/branch-management/add"
+          },
+          {
+            "pageKey": "organization-branch-management",
+            "pageName": "Branch Entry List",
+            "path": "/organization/branch-management"
+          },
+          {
+            "pageKey": "settings-accounts-posting",
+            "pageName": "Accounts Posting",
+            "path": "/settings/accounts-posting"
+          },
+          {
+            "pageKey": "utilities-footers-footers-entry",
+            "pageName": "Footers Entry",
+            "path": "/utilities/footers/footers-entry"
+          },
+          {
+            "pageKey": "utilities-footers-footers-entry-list",
+            "pageName": "Footers Entry List",
+            "path": "/utilities/footers/footers-entry-list"
+          },
+          {
+            "pageKey": "settings-footer-configuration",
+            "pageName": "Configure Footers",
+            "path": "/settings/footer-configuration"
+          },
+          {
+            "pageKey": "utilities-wrong-postings",
+            "pageName": "Wrong Postings",
+            "path": "/utilities/wrong-postings"
+          },
+          {
+            "pageKey": "utilities-database-backup",
+            "pageName": "Database Backup",
+            "path": "/utilities/database-backup"
+          },
+          {
+            "pageKey": "settings-receipt-cancellation-add",
+            "pageName": "Cancel Member Receipts Entry",
+            "path": "/settings/receipt-cancellation/add"
+          },
+          {
+            "pageKey": "settings-receipt-cancellation",
+            "pageName": "Cancel Member Receipts Entry List",
+            "path": "/settings/receipt-cancellation"
+          },
+          {
+            "pageKey": "settings-general-settings",
+            "pageName": "General Settings",
+            "path": "/settings/general-settings"
+          },
+          {
+            "pageKey": "organization-branch-wise-settings",
+            "pageName": "Branch-wise Settings",
+            "path": "/organization/branch-wise-settings"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "moduleKey": "reports",
+    "moduleName": "Reports",
+    "subModules": [
+      {
+        "subModuleKey": "enrolments",
+        "subModuleName": "Enrolments",
+        "pages": [
+          {
+            "pageKey": "reports-enrolments-daily-enroll-report-register",
+            "pageName": "Daily Enroll Report Register",
+            "path": "/reports/enrolments/daily-enroll-report-register"
+          },
+          {
+            "pageKey": "reports-enrolments-group-wise-member-register",
+            "pageName": "Group Wise Member Register",
+            "path": "/reports/enrolments/group-wise-member-register"
+          },
+          {
+            "pageKey": "reports-enrolments-member-account-copy",
+            "pageName": "Member Account Copy",
+            "path": "/reports/enrolments/member-account-copy"
+          },
+          {
+            "pageKey": "reports-enrolments-daily-member-account-copy",
+            "pageName": "Daily Member Account Copy",
+            "path": "/reports/enrolments/daily-member-account-copy"
+          },
+          {
+            "pageKey": "reports-enrolments-weekly-member-account-copy",
+            "pageName": "Weekly Member Account Copy",
+            "path": "/reports/enrolments/weekly-member-account-copy"
+          },
+          {
+            "pageKey": "reports-enrolments-collection-agent-member-list",
+            "pageName": "Collection Agent Member List",
+            "path": "/reports/enrolments/collection-agent-member-list"
+          },
+          {
+            "pageKey": "reports-enrolments-transfer-agent-member-list",
+            "pageName": "Transfer Agent Member List",
+            "path": "/reports/enrolments/transfer-agent-member-list"
+          },
+          {
+            "pageKey": "reports-enrolments-area-wise-member-list",
+            "pageName": "Area Wise Member List",
+            "path": "/reports/enrolments/area-wise-member-list"
+          },
+          {
+            "pageKey": "reports-enrolments-company-investment-on-vacant-chits",
+            "pageName": "Company Investment on Vacant Chits",
+            "path": "/reports/enrolments/company-investment-on-vacant-chits"
+          },
+          {
+            "pageKey": "reports-enrolments-member-account-copy-inst-no-wise",
+            "pageName": "Member Account Copy (Inst No Wise)",
+            "path": "/reports/enrolments/member-account-copy-inst-no-wise"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "collections",
+        "subModuleName": "Collections",
+        "pages": [
+          {
+            "pageKey": "reports-collections-daily-collection-register",
+            "pageName": "Daily Collection Register",
+            "path": "/reports/collections/daily-collection-register"
+          },
+          {
+            "pageKey": "reports-collections-day-to-day-register",
+            "pageName": "Day To Day Register",
+            "path": "/reports/collections/day-to-day-register"
+          },
+          {
+            "pageKey": "reports-collections-monthly-collection-analysis",
+            "pageName": "Monthly Collection Analysis",
+            "path": "/reports/collections/monthly-collection-analysis"
+          },
+          {
+            "pageKey": "reports-collections-collection-agent-wise",
+            "pageName": "Collection Agent Wise",
+            "path": "/reports/collections/collection-agent-wise"
+          },
+          {
+            "pageKey": "reports-collections-group-wise-collection-statement",
+            "pageName": "Group Wise Collection Statement",
+            "path": "/reports/collections/group-wise-collection-statement"
+          },
+          {
+            "pageKey": "reports-collections-obc-at-other-branch",
+            "pageName": "O.B.C at Other Branch",
+            "path": "/reports/collections/obc-at-other-branch"
+          },
+          {
+            "pageKey": "reports-collections-obc-at-our-branch",
+            "pageName": "O.B.C at Our Branch",
+            "path": "/reports/collections/obc-at-our-branch"
+          },
+          {
+            "pageKey": "reports-collections-dcr-summary",
+            "pageName": "D.C.R Summary",
+            "path": "/reports/collections/dcr-summary"
+          },
+          {
+            "pageKey": "reports-collections-dcr-new",
+            "pageName": "D.C.R (New)",
+            "path": "/reports/collections/dcr-new"
+          },
+          {
+            "pageKey": "reports-collections-collection-month-wise",
+            "pageName": "Collection Month Wise",
+            "path": "/reports/collections/collection-month-wise"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "auctions",
+        "subModuleName": "Auctions",
+        "pages": [
+          {
+            "pageKey": "reports-auctions-dividend-list",
+            "pageName": "Dividend List",
+            "path": "/reports/auctions/dividend-list"
+          },
+          {
+            "pageKey": "reports-auctions-bid-register-2",
+            "pageName": "Bid Register 2",
+            "path": "/reports/auctions/bid-register-2"
+          },
+          {
+            "pageKey": "reports-auctions-sb-list",
+            "pageName": "S.B List",
+            "path": "/reports/auctions/sb-list"
+          },
+          {
+            "pageKey": "reports-auctions-guarantors-list",
+            "pageName": "Guarantors List",
+            "path": "/reports/auctions/guarantors-list"
+          },
+          {
+            "pageKey": "reports-auctions-group-wise-dividend-list-2",
+            "pageName": "Group Wise Dividend List 2",
+            "path": "/reports/auctions/group-wise-dividend-list-2"
+          },
+          {
+            "pageKey": "reports-auctions-auction-chart",
+            "pageName": "Auction Chart",
+            "path": "/reports/auctions/auction-chart"
+          },
+          {
+            "pageKey": "reports-auctions-fdr-release-statement",
+            "pageName": "F.D.R Release Statement",
+            "path": "/reports/auctions/fdr-release-statement"
+          },
+          {
+            "pageKey": "reports-auctions-minutes-filling-register",
+            "pageName": "Minutes Filling Register",
+            "path": "/reports/auctions/minutes-filling-register"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "outstandings",
+        "subModuleName": "Outstandings",
+        "pages": [
+          {
+            "pageKey": "reports-outstandings-group-wise-outstanding",
+            "pageName": "Group Wise Outstanding",
+            "path": "/reports/outstandings/group-wise-outstanding"
+          },
+          {
+            "pageKey": "reports-outstandings-collection-agent-wise-outstanding",
+            "pageName": "Collection Agent Wise Outstanding",
+            "path": "/reports/outstandings/collection-agent-wise-outstanding"
+          },
+          {
+            "pageKey": "reports-outstandings-self-chit-wise-outstanding",
+            "pageName": "Self Chit Wise Outstanding",
+            "path": "/reports/outstandings/self-chit-wise-outstanding"
+          },
+          {
+            "pageKey": "reports-outstandings-group-wise-outstanding-month-wise",
+            "pageName": "Group Wise Outstanding (Month Wise)",
+            "path": "/reports/outstandings/group-wise-outstanding-month-wise"
+          },
+          {
+            "pageKey": "reports-outstandings-agent-wise-outstanding",
+            "pageName": "Agent Wise Outstanding",
+            "path": "/reports/outstandings/agent-wise-outstanding"
+          },
+          {
+            "pageKey": "reports-outstandings-area-wise-outstanding",
+            "pageName": "Area Wise Outstanding",
+            "path": "/reports/outstandings/area-wise-outstanding"
+          },
+          {
+            "pageKey": "reports-outstandings-collection-agent-wise-default-statement",
+            "pageName": "Collection Agent Wise Default Statement",
+            "path": "/reports/outstandings/collection-agent-wise-default-statement"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "cheques",
+        "subModuleName": "Cheques",
+        "pages": [
+          {
+            "pageKey": "reports-cheques-honored-cheque-register",
+            "pageName": "Honored Cheque Register",
+            "path": "/reports/cheques/honored-cheque-register"
+          },
+          {
+            "pageKey": "reports-cheques-cheque-return-statement",
+            "pageName": "Cheque Return Statement",
+            "path": "/reports/cheques/cheque-return-statement"
+          },
+          {
+            "pageKey": "reports-cheques-bank-wise-dcr-register",
+            "pageName": "Bank Wise DCR Register",
+            "path": "/reports/cheques/bank-wise-dcr-register"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "adjustments",
+        "subModuleName": "Adjustments",
+        "pages": [
+          {
+            "pageKey": "reports-adjustments-bp-adjustment-register",
+            "pageName": "B.P Adjustment Register",
+            "path": "/reports/adjustments/bp-adjustment-register"
+          },
+          {
+            "pageKey": "reports-adjustments-agent-commission-adjustment-register",
+            "pageName": "Agent Commission Adjustment Register",
+            "path": "/reports/adjustments/agent-commission-adjustment-register"
+          },
+          {
+            "pageKey": "reports-adjustments-transfer-adjustments",
+            "pageName": "Transfer Adjustments",
+            "path": "/reports/adjustments/transfer-adjustments"
+          },
+          {
+            "pageKey": "reports-adjustments-removal-adjustments-register",
+            "pageName": "Removal Adjustments Register",
+            "path": "/reports/adjustments/removal-adjustments-register"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "removal-members",
+        "subModuleName": "Removal Members",
+        "pages": [
+          {
+            "pageKey": "reports-removal-members-removal-member-list",
+            "pageName": "Removal Member List",
+            "path": "/reports/removal-members/removal-member-list"
+          },
+          {
+            "pageKey": "reports-removal-members-removal-member-account-copy",
+            "pageName": "Removal Member Account Copy",
+            "path": "/reports/removal-members/removal-member-account-copy"
+          },
+          {
+            "pageKey": "reports-removal-members-reallotment-register",
+            "pageName": "Re allotment Register",
+            "path": "/reports/removal-members/reallotment-register"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "notices",
+        "subModuleName": "Notices",
+        "pages": [
+          {
+            "pageKey": "reports-notices-first-auction-letter",
+            "pageName": "First Auction Letter",
+            "path": "/reports/notices/first-auction-letter"
+          },
+          {
+            "pageKey": "reports-notices-no-auction-letter",
+            "pageName": "No Auction Letter",
+            "path": "/reports/notices/no-auction-letter"
+          },
+          {
+            "pageKey": "reports-notices-open-auction-letter",
+            "pageName": "Open Auction Letter",
+            "path": "/reports/notices/open-auction-letter"
+          },
+          {
+            "pageKey": "reports-notices-year-ending-notice",
+            "pageName": "Year Ending Notice",
+            "path": "/reports/notices/year-ending-notice"
+          },
+          {
+            "pageKey": "reports-notices-cheque-return-letter",
+            "pageName": "Cheque Return Letter",
+            "path": "/reports/notices/cheque-return-letter"
+          },
+          {
+            "pageKey": "reports-notices-ucpl",
+            "pageName": "U.C.P.L",
+            "path": "/reports/notices/ucpl"
+          },
+          {
+            "pageKey": "reports-notices-prl",
+            "pageName": "P.R.L",
+            "path": "/reports/notices/prl"
+          },
+          {
+            "pageKey": "reports-notices-prlg",
+            "pageName": "P.R.L.G",
+            "path": "/reports/notices/prlg"
+          },
+          {
+            "pageKey": "reports-notices-mrcl",
+            "pageName": "M.R.C.L",
+            "path": "/reports/notices/mrcl"
+          },
+          {
+            "pageKey": "reports-notices-final-reminder-notice",
+            "pageName": "Final Reminder Notice",
+            "path": "/reports/notices/final-reminder-notice"
+          },
+          {
+            "pageKey": "reports-notices-legal-notice",
+            "pageName": "Legal Notice",
+            "path": "/reports/notices/legal-notice"
+          },
+          {
+            "pageKey": "reports-notices-specimen-b",
+            "pageName": "Specimen – B",
+            "path": "/reports/notices/specimen-b"
+          },
+          {
+            "pageKey": "reports-notices-specimen-a",
+            "pageName": "Specimen – A",
+            "path": "/reports/notices/specimen-a"
+          },
+          {
+            "pageKey": "reports-notices-notices-issued-summary",
+            "pageName": "Notices Issued Summary",
+            "path": "/reports/notices/notices-issued-summary"
+          },
+          {
+            "pageKey": "reports-notices-notices-issued-register",
+            "pageName": "Notices Issued Register",
+            "path": "/reports/notices/notices-issued-register"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "payments",
+        "subModuleName": "Payments",
+        "pages": [
+          {
+            "pageKey": "reports-payments-bid-payment",
+            "pageName": "Bid Payment",
+            "path": "/reports/payments/bid-payment"
+          },
+          {
+            "pageKey": "reports-payments-bid-payment-register-ii",
+            "pageName": "Bid Payment Register II",
+            "path": "/reports/payments/bid-payment-register-ii"
+          },
+          {
+            "pageKey": "reports-payments-bid-payable-outstanding",
+            "pageName": "Bid Payable Outstanding",
+            "path": "/reports/payments/bid-payable-outstanding"
+          },
+          {
+            "pageKey": "reports-payments-removal-members-payable-register",
+            "pageName": "Removal Members Payable Register",
+            "path": "/reports/payments/removal-members-payable-register"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "agents",
+        "subModuleName": "Agents",
+        "pages": [
+          {
+            "pageKey": "reports-agents-agent-commission-payable-register",
+            "pageName": "Agent Commission Payable Register",
+            "path": "/reports/agents/agent-commission-payable-register"
+          },
+          {
+            "pageKey": "reports-agents-agent-wise-enroll-register",
+            "pageName": "Agent Wise Enroll Register",
+            "path": "/reports/agents/agent-wise-enroll-register"
+          },
+          {
+            "pageKey": "reports-agents-agent-ledger-summary",
+            "pageName": "Agent Ledger Summary",
+            "path": "/reports/agents/agent-ledger-summary"
+          },
+          {
+            "pageKey": "reports-agents-business-agent-report",
+            "pageName": "Business Agent Report",
+            "path": "/reports/agents/business-agent-report"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "accounts",
+        "subModuleName": "Accounts",
+        "pages": [
+          {
+            "pageKey": "reports-accounts-balance-sheet",
+            "pageName": "Balance Sheet",
+            "path": "/reports/accounts/balance-sheet"
+          },
+          {
+            "pageKey": "reports-accounts-vertical-balance-sheet",
+            "pageName": "Vertical Balance Sheet",
+            "path": "/reports/accounts/vertical-balance-sheet"
+          },
+          {
+            "pageKey": "reports-accounts-profit-and-loss",
+            "pageName": "Profit and Loss Account",
+            "path": "/reports/accounts/profit-and-loss"
+          },
+          {
+            "pageKey": "reports-accounts-trial-balance",
+            "pageName": "Trial Balance",
+            "path": "/reports/accounts/trial-balance"
+          },
+          {
+            "pageKey": "reports-accounts-petty-cash-ledger",
+            "pageName": "Petty Cash Ledger",
+            "path": "/reports/accounts/petty-cash-ledger"
+          },
+          {
+            "pageKey": "reports-accounts-cash-book",
+            "pageName": "Cash Book",
+            "path": "/reports/accounts/cash-book"
+          },
+          {
+            "pageKey": "reports-accounts-day-book",
+            "pageName": "Day Book",
+            "path": "/reports/accounts/day-book"
+          },
+          {
+            "pageKey": "reports-accounts-petty-cash-book",
+            "pageName": "Petty Cash Book",
+            "path": "/reports/accounts/petty-cash-book"
+          },
+          {
+            "pageKey": "reports-accounts-bank-book",
+            "pageName": "Bank Book",
+            "path": "/reports/accounts/bank-book"
+          },
+          {
+            "pageKey": "reports-accounts-jv-register",
+            "pageName": "JV Register",
+            "path": "/reports/accounts/jv-register"
+          },
+          {
+            "pageKey": "reports-accounts-brs",
+            "pageName": "B.R.S",
+            "path": "/reports/accounts/brs"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "new-reports",
+        "subModuleName": "New Reports",
+        "pages": [
+          {
+            "pageKey": "reports-new-reports-member-wise-outstanding",
+            "pageName": "Member Wise Outstanding",
+            "path": "/reports/new-reports/member-wise-outstanding"
+          },
+          {
+            "pageKey": "reports-new-reports-collection-agent-summary",
+            "pageName": "Collection Agent Summary",
+            "path": "/reports/new-reports/collection-agent-summary"
+          },
+          {
+            "pageKey": "reports-new-reports-persons-report",
+            "pageName": "Persons Report",
+            "path": "/reports/new-reports/persons-report"
+          },
+          {
+            "pageKey": "reports-new-reports-subscriber-wise-daily-account-copy",
+            "pageName": "Subscribers Wise Daily Member Account Copy",
+            "path": "/reports/new-reports/subscriber-wise-daily-account-copy"
+          },
+          {
+            "pageKey": "reports-new-reports-advance-receipt-collection-register",
+            "pageName": "Advance Receipt Collection Register",
+            "path": "/reports/new-reports/advance-receipt-collection-register"
+          },
+          {
+            "pageKey": "reports-new-reports-advance-receipt-collection-adjustments",
+            "pageName": "Advance Receipt Collection and Adjustment",
+            "path": "/reports/new-reports/advance-receipt-collection-adjustments"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "moduleKey": "consolidation",
+    "moduleName": "Consolidation",
+    "subModules": [
+      {
+        "subModuleKey": "general",
+        "subModuleName": "General",
+        "pages": [
+          {
+            "pageKey": "consolidation-group-wise-consolidation-report",
+            "pageName": "Group Wise Consolidation Report",
+            "path": "/consolidation/group-wise-consolidation-report"
+          },
+          {
+            "pageKey": "consolidation-group-wise-consolidation-for-sb",
+            "pageName": "Group Wise Consolidation For SB",
+            "path": "/consolidation/group-wise-consolidation-for-sb"
+          },
+          {
+            "pageKey": "consolidation-group-wise-consolidation-for-sf",
+            "pageName": "Group Wise Consolidation For SF",
+            "path": "/consolidation/group-wise-consolidation-for-sf"
+          },
+          {
+            "pageKey": "consolidation-group-wise-consolidation-for-nps",
+            "pageName": "Group Wise Consolidation for NPS",
+            "path": "/consolidation/group-wise-consolidation-for-nps"
+          },
+          {
+            "pageKey": "consolidation-group-wise-consolidation-for-ps",
+            "pageName": "Group Wise Consolidation For PS",
+            "path": "/consolidation/group-wise-consolidation-for-ps"
+          },
+          {
+            "pageKey": "consolidation-groupwise-trailbalance",
+            "pageName": "GroupWise TrailBalance",
+            "path": "/consolidation/groupwise-trailbalance"
+          },
+          {
+            "pageKey": "consolidation-collection-report",
+            "pageName": "Collection Report",
+            "path": "/consolidation/collection-report"
+          },
+          {
+            "pageKey": "consolidation-day-to-day-collection",
+            "pageName": "Day To Day Collection",
+            "path": "/consolidation/day-to-day-collection"
+          },
+          {
+            "pageKey": "consolidation-group-wise-recovery-analysis",
+            "pageName": "Group Wise Recovery Analysis",
+            "path": "/consolidation/group-wise-recovery-analysis"
+          },
+          {
+            "pageKey": "consolidation-newly-commenced-auction-turnover",
+            "pageName": "Newly Commenced Auction Turnover",
+            "path": "/consolidation/newly-commenced-auction-turnover"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "moduleKey": "hr",
+    "moduleName": "HR Management",
+    "subModules": [
+      {
+        "subModuleKey": "employee-management",
+        "subModuleName": "Employee Management",
+        "pages": [
+          {
+            "pageKey": "masters-staff-management-new",
+            "pageName": "Employee Registration",
+            "path": "/masters/staff-management/new"
+          },
+          {
+            "pageKey": "hr-employee-information",
+            "pageName": "Employee Registration List",
+            "path": "/hr/employee-information"
+          },
+          {
+            "pageKey": "hr-employee-management-employee-profile",
+            "pageName": "Employee Profile",
+            "path": "/hr/employee-management/employee-profile"
+          },
+          {
+            "pageKey": "hr-employee-management-employee-documents",
+            "pageName": "Employee Documents",
+            "path": "/hr/employee-management/employee-documents"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "department-and-designation",
+        "subModuleName": "Department & Designation",
+        "pages": [
+          {
+            "pageKey": "organization-department-management-add",
+            "pageName": "Department Entry",
+            "path": "/organization/department-management/add"
+          },
+          {
+            "pageKey": "organization-department-management",
+            "pageName": "Department List",
+            "path": "/organization/department-management"
+          },
+          {
+            "pageKey": "organization-designation-management-add",
+            "pageName": "Designation Entry",
+            "path": "/organization/designation-management/add"
+          },
+          {
+            "pageKey": "organization-designation-management",
+            "pageName": "Designation List",
+            "path": "/organization/designation-management"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "attendance",
+        "subModuleName": "Attendance",
+        "pages": [
+          {
+            "pageKey": "hr-attendance-attendance-entry",
+            "pageName": "Attendance Entry",
+            "path": "/hr/attendance/attendance-entry"
+          },
+          {
+            "pageKey": "hr-attendance-attendance-list",
+            "pageName": "Attendance List",
+            "path": "/hr/attendance/attendance-list"
+          },
+          {
+            "pageKey": "hr-attendance-attendance-summary",
+            "pageName": "Attendance Summary",
+            "path": "/hr/attendance/attendance-summary"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "leave-management",
+        "subModuleName": "Leave Management",
+        "pages": [
+          {
+            "pageKey": "hr-leave-management-leave-type-entry",
+            "pageName": "Leave Type Entry",
+            "path": "/hr/leave-management/leave-type-entry"
+          },
+          {
+            "pageKey": "hr-leave-management-leave-type-list",
+            "pageName": "Leave Type List",
+            "path": "/hr/leave-management/leave-type-list"
+          },
+          {
+            "pageKey": "hr-leave-management-leave-application",
+            "pageName": "Leave Application",
+            "path": "/hr/leave-management/leave-application"
+          },
+          {
+            "pageKey": "hr-leave-management-leave-application-list",
+            "pageName": "Leave Application List",
+            "path": "/hr/leave-management/leave-application-list"
+          },
+          {
+            "pageKey": "hr-leave-management-leave-approval",
+            "pageName": "Leave Approval",
+            "path": "/hr/leave-management/leave-approval"
+          },
+          {
+            "pageKey": "hr-leave-management-leave-register",
+            "pageName": "Leave Register",
+            "path": "/hr/leave-management/leave-register"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "payroll",
+        "subModuleName": "Payroll",
+        "pages": [
+          {
+            "pageKey": "hr-payroll-salary-structure",
+            "pageName": "Salary Structure",
+            "path": "/hr/payroll/salary-structure"
+          },
+          {
+            "pageKey": "hr-payroll-salary-structure-list",
+            "pageName": "Salary Structure List",
+            "path": "/hr/payroll/salary-structure-list"
+          },
+          {
+            "pageKey": "hr-payroll-salary-processing",
+            "pageName": "Salary Processing",
+            "path": "/hr/payroll/salary-processing"
+          },
+          {
+            "pageKey": "hr-payroll-salary-processing-list",
+            "pageName": "Salary Processing List",
+            "path": "/hr/payroll/salary-processing-list"
+          },
+          {
+            "pageKey": "hr-payroll-salary-payment",
+            "pageName": "Salary Payment",
+            "path": "/hr/payroll/salary-payment"
+          },
+          {
+            "pageKey": "hr-payroll-salary-payment-list",
+            "pageName": "Salary Payment List",
+            "path": "/hr/payroll/salary-payment-list"
+          },
+          {
+            "pageKey": "hr-payroll-payslip",
+            "pageName": "Payslip",
+            "path": "/hr/payroll/payslip"
+          }
+        ]
+      },
+      {
+        "subModuleKey": "hr-reports",
+        "subModuleName": "HR Reports",
+        "pages": [
+          {
+            "pageKey": "hr-hr-reports-employee-report",
+            "pageName": "Employee Report",
+            "path": "/hr/hr-reports/employee-report"
+          },
+          {
+            "pageKey": "hr-hr-reports-attendance-report",
+            "pageName": "Attendance Report",
+            "path": "/hr/hr-reports/attendance-report"
+          },
+          {
+            "pageKey": "hr-hr-reports-leave-report",
+            "pageName": "Leave Report",
+            "path": "/hr/hr-reports/leave-report"
+          },
+          {
+            "pageKey": "hr-hr-reports-salary-report",
+            "pageName": "Salary Report",
+            "path": "/hr/hr-reports/salary-report"
+          }
+        ]
+      }
+    ]
+  }
+]

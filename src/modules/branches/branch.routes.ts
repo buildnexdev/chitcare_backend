@@ -56,10 +56,54 @@ router.get(
     const office = first.PostOffice[0];
     sendSuccess(response, {
       pincode,
-      city: office.District || office.Block || office.Name || '',
+      city: office.Name || office.Block || office.District || '',
+      district: office.District || '',
       state: office.State || '',
       country: office.Country || 'India',
       area: office.Name || '',
+      block: office.Block || '',
+    });
+  })
+);
+
+router.get(
+  '/account-options',
+  asyncHandler(async (_request, response) => {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         a.account_id,
+         a.account_code,
+         a.account_name,
+         a.account_type,
+         g.group_name,
+         CASE
+           WHEN LOWER(COALESCE(g.group_name, '')) LIKE '%bank%'
+             OR LOWER(COALESCE(a.account_type, '')) LIKE '%bank%'
+             OR EXISTS (
+               SELECT 1 FROM tblAccountBankDetail bd WHERE bd.account_id = a.account_id
+             )
+           THEN 1 ELSE 0
+         END AS is_bank_account
+       FROM tblAccount a
+       LEFT JOIN tblAccountGroup g ON g.group_id = a.account_group_id
+       WHERE a.status = 'Active'
+       ORDER BY a.account_name ASC
+       LIMIT 1000`
+    );
+
+    const data = rows.map((row) => ({
+      accountId: Number(row.account_id),
+      accountCode: row.account_code ?? '',
+      accountName: row.account_name ?? '',
+      accountType: row.account_type ?? null,
+      groupName: row.group_name ?? null,
+      isBankAccount: Boolean(row.is_bank_account),
+      label: `${row.account_code ? `${row.account_code} — ` : ''}${row.account_name ?? ''}`,
+    }));
+
+    sendSuccess(response, {
+      bankAccounts: data.filter((item) => item.isBankAccount),
+      branchAccounts: data,
     });
   })
 );
@@ -114,9 +158,18 @@ router.get(
     const page = Math.max(1, Number(request.query.page ?? 1) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
+    const includeUnpublished =
+      request.query.includeUnpublished === '1' ||
+      request.query.includeUnpublished === 'true' ||
+      request.query.all === '1';
 
     const filters = ['1=1'];
     const params: Array<string | number> = [];
+
+    // Branches List screen: show only published rows (isPublish = 1)
+    if (!includeUnpublished) {
+      filters.push('b.isPublish = 1');
+    }
 
     if (search) {
       filters.push(
@@ -138,9 +191,17 @@ router.get(
          u.FullName AS managerName,
          u.firstName AS managerFirstName,
          u.lastName AS managerLastName,
-         u.employeeCode AS managerCode
+         u.employeeCode AS managerCode,
+         cu.FullName AS createdByName,
+         cu.firstName AS createdByFirstName,
+         cu.lastName AS createdByLastName,
+         uu.FullName AS updatedByName,
+         uu.firstName AS updatedByFirstName,
+         uu.lastName AS updatedByLastName
        FROM tblBranch b
        LEFT JOIN tblUser u ON u.UserId = b.branchManagerID
+       LEFT JOIN tblUser cu ON cu.UserId = b.createdBy
+       LEFT JOIN tblUser uu ON uu.UserId = b.updatedBy
        WHERE ${where}
        ORDER BY b.updatedAt DESC
        LIMIT ? OFFSET ?`,
@@ -172,6 +233,16 @@ router.get(
         managerCode: row.managerCode,
         isActive: Boolean(row.isActive),
         isPublish: Boolean(row.isPublish),
+        createdBy: row.createdBy ? Number(row.createdBy) : null,
+        updatedBy: row.updatedBy ? Number(row.updatedBy) : null,
+        createdByName:
+          row.createdByName ||
+          `${row.createdByFirstName ?? ''} ${row.createdByLastName ?? ''}`.trim() ||
+          null,
+        updatedByName:
+          row.updatedByName ||
+          `${row.updatedByFirstName ?? ''} ${row.updatedByLastName ?? ''}`.trim() ||
+          null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       })),
@@ -200,23 +271,35 @@ router.post(
       throw AppError.validation('Branch code and branch name are required.');
     }
 
+    const branchPincode = emptyToNull(body.branchPincode);
+    if (!branchPincode || !/^\d{6}$/.test(branchPincode)) {
+      throw AppError.validation('A valid 6-digit pin code is required.');
+    }
+
+    const branchPhoneNumber = emptyToNull(body.branchPhoneNumber);
+    if (branchPhoneNumber && !/^\d{10}$/.test(branchPhoneNumber)) {
+      throw AppError.validation('Phone must be exactly 10 digits.');
+    }
+
+    const actorId = request.user?.userId ?? null;
+
     try {
       const [result] = await pool.query<ResultSetHeader>(
         `INSERT INTO tblBranch (
            branchCode, branchName, branchPhoneNumber, branchMailId,
            branchAddressLine1, branchAddressLine2, branchAddressLine3, branchPincode,
            branchCity, branchState, branchCountry, branchDistrict, branchAccount, bankAccount,
-           branchManagerID, isActive, isPublish
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           branchManagerID, isActive, isPublish, createdBy, updatedBy
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           branchCode,
           branchName,
-          emptyToNull(body.branchPhoneNumber),
+          branchPhoneNumber,
           emptyToNull(body.branchMailId),
           emptyToNull(body.branchAddressLine1),
           emptyToNull(body.branchAddressLine2),
           emptyToNull(body.branchAddressLine3),
-          emptyToNull(body.branchPincode),
+          branchPincode,
           emptyToNull(body.branchCity),
           emptyToNull(body.branchState),
           emptyToNull(body.branchCountry) ?? 'India',
@@ -225,7 +308,9 @@ router.post(
           emptyToNull(body.bankAccount),
           numOrNull(body.branchManagerID),
           boolToTiny(body.isActive, true),
-          boolToTiny(body.isPublish, false),
+          1, // isPublish always 1 for Branches List
+          actorId,
+          actorId,
         ]
       );
 
@@ -255,6 +340,18 @@ router.put(
       throw AppError.validation('Branch code and branch name are required.');
     }
 
+    const branchPincode = emptyToNull(body.branchPincode);
+    if (!branchPincode || !/^\d{6}$/.test(branchPincode)) {
+      throw AppError.validation('A valid 6-digit pin code is required.');
+    }
+
+    const branchPhoneNumber = emptyToNull(body.branchPhoneNumber);
+    if (branchPhoneNumber && !/^\d{10}$/.test(branchPhoneNumber)) {
+      throw AppError.validation('Phone must be exactly 10 digits.');
+    }
+
+    const actorId = request.user?.userId ?? null;
+
     try {
       const [result] = await pool.query<ResultSetHeader>(
         `UPDATE tblBranch
@@ -262,17 +359,17 @@ router.put(
              branchAddressLine1 = ?, branchAddressLine2 = ?, branchAddressLine3 = ?, branchPincode = ?,
              branchCity = ?, branchState = ?, branchCountry = ?, branchDistrict = ?,
              branchAccount = ?, bankAccount = ?, branchManagerID = ?,
-             isActive = ?, isPublish = ?, updatedAt = CURRENT_TIMESTAMP
+             isActive = ?, isPublish = ?, updatedBy = ?, updatedAt = CURRENT_TIMESTAMP
          WHERE branchID = ?`,
         [
           branchCode,
           branchName,
-          emptyToNull(body.branchPhoneNumber),
+          branchPhoneNumber,
           emptyToNull(body.branchMailId),
           emptyToNull(body.branchAddressLine1),
           emptyToNull(body.branchAddressLine2),
           emptyToNull(body.branchAddressLine3),
-          emptyToNull(body.branchPincode),
+          branchPincode,
           emptyToNull(body.branchCity),
           emptyToNull(body.branchState),
           emptyToNull(body.branchCountry) ?? 'India',
@@ -281,7 +378,8 @@ router.put(
           emptyToNull(body.bankAccount),
           numOrNull(body.branchManagerID),
           boolToTiny(body.isActive, true),
-          boolToTiny(body.isPublish, false),
+          1, // isPublish always 1 for Branches List
+          actorId,
           branchID,
         ]
       );

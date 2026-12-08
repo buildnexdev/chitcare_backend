@@ -18,14 +18,19 @@ CREATE TABLE IF NOT EXISTS tblMember (
   registration_date DATE NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'Active',
   remarks TEXT NULL,
+  isActive TINYINT(1) NOT NULL DEFAULT 1,
+  isPublish TINYINT(1) NOT NULL DEFAULT 1,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   created_by BIGINT NULL,
+  updated_by BIGINT NULL,
   UNIQUE KEY uq_member_code (member_code),
   INDEX idx_member_name (member_name),
   INDEX idx_member_mobile (mobile_number),
   INDEX idx_member_branch (branch_id),
   INDEX idx_member_area (area_id),
   INDEX idx_member_agent (agent_id),
-  INDEX idx_member_status (status)
+  INDEX idx_member_status (status),
+  INDEX idx_member_is_active (isActive),
+  INDEX idx_member_is_publish (isPublish)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

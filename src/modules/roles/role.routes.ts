@@ -13,6 +13,15 @@ const emptyToNull = (value: unknown) => {
   return String(value).trim();
 };
 
+const displayName = (
+  fullName: unknown,
+  firstName: unknown,
+  lastName: unknown
+) =>
+  String(fullName || '').trim() ||
+  `${String(firstName || '').trim()} ${String(lastName || '').trim()}`.trim() ||
+  '';
+
 const mapRole = (row: RowDataPacket) => ({
   roleID: Number(row.roleID),
   roleCode: row.roleCode,
@@ -21,6 +30,10 @@ const mapRole = (row: RowDataPacket) => ({
   isActive: Boolean(row.isActive),
   createdAt: row.createdAt ?? null,
   updatedAt: row.updatedAt ?? null,
+  createdBy: row.createdBy ? Number(row.createdBy) : null,
+  updatedBy: row.updatedBy ? Number(row.updatedBy) : null,
+  createdByName: displayName(row.createdByName, row.createdByFirstName, row.createdByLastName) || null,
+  updatedByName: displayName(row.updatedByName, row.updatedByFirstName, row.updatedByLastName) || null,
 });
 
 router.use(requireAuthentication);
@@ -49,7 +62,20 @@ router.get(
     );
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT r.* FROM tblRole r WHERE ${where} ORDER BY r.roleName ASC LIMIT ? OFFSET ?`,
+      `SELECT
+         r.*,
+         cu.FullName AS createdByName,
+         cu.firstName AS createdByFirstName,
+         cu.lastName AS createdByLastName,
+         uu.FullName AS updatedByName,
+         uu.firstName AS updatedByFirstName,
+         uu.lastName AS updatedByLastName
+       FROM tblRole r
+       LEFT JOIN tblUser cu ON cu.UserId = r.createdBy
+       LEFT JOIN tblUser uu ON uu.UserId = r.updatedBy
+       WHERE ${where}
+       ORDER BY r.roleName ASC
+       LIMIT ? OFFSET ?`,
       [...params, pageSize, offset]
     );
 
@@ -77,6 +103,7 @@ router.post(
     const roleName = emptyToNull(body.roleName);
     const description = emptyToNull(body.description);
     const isActive = body.isActive === false || body.isActive === 0 ? 0 : 1;
+    const actorId = request.user?.userId ?? null;
 
     if (!roleCode || !roleName) {
       throw AppError.validation('Role code and role name are required.');
@@ -84,9 +111,9 @@ router.post(
 
     try {
       const [result] = await pool.query<ResultSetHeader>(
-        `INSERT INTO tblRole (roleCode, roleName, level, description, isActive)
-         VALUES (?, ?, 1, ?, ?)`,
-        [roleCode, roleName, description, isActive]
+        `INSERT INTO tblRole (roleCode, roleName, level, description, isActive, createdBy, updatedBy)
+         VALUES (?, ?, 1, ?, ?, ?, ?)`,
+        [roleCode, roleName, description, isActive, actorId, actorId]
       );
 
       sendSuccess(response, { roleID: Number(result.insertId) }, 'Role created successfully');
@@ -110,6 +137,7 @@ router.put(
     const roleName = emptyToNull(body.roleName);
     const description = emptyToNull(body.description);
     const isActive = body.isActive === false || body.isActive === 0 ? 0 : 1;
+    const actorId = request.user?.userId ?? null;
 
     if (!roleCode || !roleName) {
       throw AppError.validation('Role code and role name are required.');
@@ -118,9 +146,10 @@ router.put(
     try {
       const [result] = await pool.query<ResultSetHeader>(
         `UPDATE tblRole
-         SET roleCode = ?, roleName = ?, description = ?, isActive = ?, updatedAt = CURRENT_TIMESTAMP
+         SET roleCode = ?, roleName = ?, description = ?, isActive = ?,
+             updatedBy = ?, updatedAt = CURRENT_TIMESTAMP
          WHERE roleID = ?`,
-        [roleCode, roleName, description, isActive, roleID]
+        [roleCode, roleName, description, isActive, actorId, roleID]
       );
       if (result.affectedRows === 0) throw AppError.notFound('Role not found.');
       sendSuccess(response, { roleID }, 'Role updated successfully');
@@ -139,9 +168,12 @@ router.patch(
   asyncHandler(async (request, response) => {
     const roleID = Number(request.params.roleID);
     if (!Number.isInteger(roleID) || roleID < 1) throw AppError.invalid('Invalid roleID.');
+    const actorId = request.user?.userId ?? null;
     const [result] = await pool.query<ResultSetHeader>(
-      `UPDATE tblRole SET isActive = 1, updatedAt = CURRENT_TIMESTAMP WHERE roleID = ?`,
-      [roleID]
+      `UPDATE tblRole
+       SET isActive = 1, updatedBy = ?, updatedAt = CURRENT_TIMESTAMP
+       WHERE roleID = ?`,
+      [actorId, roleID]
     );
     if (result.affectedRows === 0) throw AppError.notFound('Role not found.');
     sendSuccess(response, { roleID, isActive: true }, 'Role activated.');
@@ -153,9 +185,12 @@ router.patch(
   asyncHandler(async (request, response) => {
     const roleID = Number(request.params.roleID);
     if (!Number.isInteger(roleID) || roleID < 1) throw AppError.invalid('Invalid roleID.');
+    const actorId = request.user?.userId ?? null;
     const [result] = await pool.query<ResultSetHeader>(
-      `UPDATE tblRole SET isActive = 0, updatedAt = CURRENT_TIMESTAMP WHERE roleID = ?`,
-      [roleID]
+      `UPDATE tblRole
+       SET isActive = 0, updatedBy = ?, updatedAt = CURRENT_TIMESTAMP
+       WHERE roleID = ?`,
+      [actorId, roleID]
     );
     if (result.affectedRows === 0) throw AppError.notFound('Role not found.');
     sendSuccess(response, { roleID, isActive: false }, 'Role deactivated.');

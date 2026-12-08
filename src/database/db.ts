@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import mysql, { type Pool, type ResultSetHeader, type RowDataPacket } from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
+import { flattenPermissionSeedRows } from '../modules/access-control/permissionCatalog';
 import { encryptField, lastDigits } from '../shared/fieldEncryption';
 
 /* Database credentials */
@@ -285,6 +286,8 @@ export async function initDatabase(): Promise<void> {
   await ensureColumn('tblBranch', 'branchDistrict', 'VARCHAR(100) NULL AFTER branchCity');
   await ensureColumn('tblBranch', 'branchAccount', 'VARCHAR(150) NULL AFTER branchDistrict');
   await ensureColumn('tblBranch', 'bankAccount', 'VARCHAR(150) NULL AFTER branchAccount');
+  await ensureColumn('tblBranch', 'createdBy', 'INT NULL AFTER updatedAt');
+  await ensureColumn('tblBranch', 'updatedBy', 'INT NULL AFTER createdBy');
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblDepartment (
@@ -482,6 +485,8 @@ export async function initDatabase(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
   await ensureColumn('tblRole', 'description', 'TEXT NULL AFTER level');
+  await ensureColumn('tblRole', 'createdBy', 'INT NULL AFTER updatedAt');
+  await ensureColumn('tblRole', 'updatedBy', 'INT NULL AFTER createdBy');
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblMember (
@@ -504,9 +509,12 @@ export async function initDatabase(): Promise<void> {
       registration_date DATE NULL,
       status VARCHAR(20) NOT NULL DEFAULT 'Active',
       remarks TEXT NULL,
+      isActive TINYINT(1) NOT NULL DEFAULT 1,
+      isPublish TINYINT(1) NOT NULL DEFAULT 1,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       created_by BIGINT NULL,
+      updated_by BIGINT NULL,
       UNIQUE KEY uq_member_code (member_code),
       INDEX idx_member_name (member_name),
       INDEX idx_member_mobile (mobile_number),
@@ -515,9 +523,16 @@ export async function initDatabase(): Promise<void> {
       INDEX idx_member_agent (agent_id),
       INDEX idx_member_route (route_id),
       INDEX idx_member_status (status),
-      INDEX idx_member_registration (registration_date)
+      INDEX idx_member_registration (registration_date),
+      INDEX idx_member_is_active (isActive),
+      INDEX idx_member_is_publish (isPublish)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+  await ensureColumn('tblMember', 'isActive', 'TINYINT(1) NOT NULL DEFAULT 1 AFTER remarks');
+  await ensureColumn('tblMember', 'isPublish', 'TINYINT(1) NOT NULL DEFAULT 1 AFTER isActive');
+  await ensureColumn('tblMember', 'updated_by', 'BIGINT NULL AFTER created_by');
+  await ensureIndex('tblMember', 'idx_member_is_active', '(isActive)');
+  await ensureIndex('tblMember', 'idx_member_is_publish', '(isPublish)');
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblMemberAddress (
@@ -4116,7 +4131,9 @@ export async function initDatabase(): Promise<void> {
       permission_id BIGINT AUTO_INCREMENT PRIMARY KEY,
       module_key VARCHAR(80) NOT NULL,
       module_name VARCHAR(150) NOT NULL,
-      page_key VARCHAR(80) NOT NULL,
+      sub_module_key VARCHAR(80) NOT NULL DEFAULT 'general',
+      sub_module_name VARCHAR(150) NOT NULL DEFAULT 'General',
+      page_key VARCHAR(120) NOT NULL,
       page_name VARCHAR(150) NOT NULL,
       action_key VARCHAR(40) NOT NULL,
       action_name VARCHAR(80) NOT NULL,
@@ -4124,9 +4141,26 @@ export async function initDatabase(): Promise<void> {
       status ENUM('Active', 'Inactive') NOT NULL DEFAULT 'Active',
       UNIQUE KEY uq_permission_keys (module_key, page_key, action_key),
       INDEX idx_permission_module (module_key),
+      INDEX idx_permission_sub_module (sub_module_key),
       INDEX idx_permission_page (page_key)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+  await ensureColumn(
+    'tblPermission',
+    'sub_module_key',
+    `VARCHAR(80) NOT NULL DEFAULT 'general' AFTER module_name`
+  );
+  await ensureColumn(
+    'tblPermission',
+    'sub_module_name',
+    `VARCHAR(150) NOT NULL DEFAULT 'General' AFTER sub_module_key`
+  );
+  try {
+    await pool.query(`ALTER TABLE tblPermission MODIFY COLUMN page_key VARCHAR(120) NOT NULL`);
+  } catch {
+    // Column may already be wide enough or table missing during first boot.
+  }
+  await ensureIndex('tblPermission', 'idx_permission_sub_module', '(sub_module_key)');
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblRolePermission (
@@ -4215,58 +4249,29 @@ export async function initDatabase(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
-  const [permissionCountRows] = await pool.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS count FROM tblPermission`
-  );
-  if (Number(permissionCountRows[0]?.count ?? 0) === 0) {
-    const permissionSeed: Array<[string, string, string, string, string, string, number]> = [
-      ['member-management', 'Member Management', 'member-list', 'Member List', 'view', 'View', 10],
-      ['member-management', 'Member Management', 'member-list', 'Member List', 'add', 'Add', 11],
-      ['member-management', 'Member Management', 'member-list', 'Member List', 'edit', 'Edit', 12],
-      ['member-management', 'Member Management', 'member-list', 'Member List', 'delete', 'Delete', 13],
-      ['member-management', 'Member Management', 'member-list', 'Member List', 'export', 'Export', 14],
-      ['member-management', 'Member Management', 'member-registration', 'Member Registration', 'view', 'View', 20],
-      ['member-management', 'Member Management', 'member-registration', 'Member Registration', 'add', 'Add', 21],
-      ['member-management', 'Member Management', 'member-registration', 'Member Registration', 'edit', 'Edit', 22],
-      ['accounts', 'Accounts', 'account-list', 'Account List', 'view', 'View', 30],
-      ['accounts', 'Accounts', 'account-list', 'Account List', 'add', 'Add', 31],
-      ['accounts', 'Accounts', 'account-list', 'Account List', 'edit', 'Edit', 32],
-      ['accounts', 'Accounts', 'account-list', 'Account List', 'delete', 'Delete', 33],
-      ['accounts', 'Accounts', 'account-groups', 'Account Groups', 'view', 'View', 40],
-      ['accounts', 'Accounts', 'account-groups', 'Account Groups', 'add', 'Add', 41],
-      ['accounts', 'Accounts', 'account-groups', 'Account Groups', 'edit', 'Edit', 42],
-      ['voucher-management', 'Voucher Management', 'receipt-voucher', 'Receipt Voucher', 'view', 'View', 50],
-      ['voucher-management', 'Voucher Management', 'receipt-voucher', 'Receipt Voucher', 'add', 'Add', 51],
-      ['voucher-management', 'Voucher Management', 'receipt-voucher', 'Receipt Voucher', 'edit', 'Edit', 52],
-      ['voucher-management', 'Voucher Management', 'receipt-voucher', 'Receipt Voucher', 'approve', 'Approve', 53],
-      ['voucher-management', 'Voucher Management', 'receipt-voucher', 'Receipt Voucher', 'print', 'Print', 54],
-      ['voucher-management', 'Voucher Management', 'payment-voucher', 'Payment Voucher', 'view', 'View', 60],
-      ['voucher-management', 'Voucher Management', 'payment-voucher', 'Payment Voucher', 'add', 'Add', 61],
-      ['voucher-management', 'Voucher Management', 'payment-voucher', 'Payment Voucher', 'edit', 'Edit', 62],
-      ['voucher-management', 'Voucher Management', 'payment-voucher', 'Payment Voucher', 'approve', 'Approve', 63],
-      ['voucher-management', 'Voucher Management', 'payment-voucher', 'Payment Voucher', 'print', 'Print', 64],
-      ['reports', 'Reports', 'collection-reports', 'Collection Reports', 'view', 'View', 70],
-      ['reports', 'Reports', 'collection-reports', 'Collection Reports', 'export', 'Export', 71],
-      ['reports', 'Reports', 'collection-reports', 'Collection Reports', 'print', 'Print', 72],
-      ['user-management', 'User Management', 'role-management', 'Role Management', 'view', 'View', 80],
-      ['user-management', 'User Management', 'role-management', 'Role Management', 'add', 'Add', 81],
-      ['user-management', 'User Management', 'role-management', 'Role Management', 'edit', 'Edit', 82],
-      ['user-management', 'User Management', 'role-management', 'Role Management', 'delete', 'Delete', 83],
-      ['user-management', 'User Management', 'user-list', 'User Management', 'view', 'View', 90],
-      ['user-management', 'User Management', 'user-list', 'User Management', 'add', 'Add', 91],
-      ['user-management', 'User Management', 'user-list', 'User Management', 'edit', 'Edit', 92],
-      ['user-management', 'User Management', 'user-access-control', 'User Access Control', 'view', 'View', 100],
-      ['user-management', 'User Management', 'user-access-control', 'User Access Control', 'edit', 'Edit', 101],
-    ];
-    for (const row of permissionSeed) {
-      await pool.query(
-        `INSERT INTO tblPermission
-           (module_key, module_name, page_key, page_name, action_key, action_name, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        row
-      );
-    }
+  // Menu-based permission catalog: Masters / Transactions / Utilities / Reports / Consolidation / Security / HR.
+  const permissionSeed = flattenPermissionSeedRows();
+  for (const row of permissionSeed) {
+    await pool.query(
+      `INSERT INTO tblPermission
+         (module_key, module_name, sub_module_key, sub_module_name, page_key, page_name, action_key, action_name, sort_order, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active')
+       ON DUPLICATE KEY UPDATE
+         module_name = VALUES(module_name),
+         sub_module_key = VALUES(sub_module_key),
+         sub_module_name = VALUES(sub_module_name),
+         page_name = VALUES(page_name),
+         action_name = VALUES(action_name),
+         sort_order = VALUES(sort_order),
+         status = 'Active'`,
+      row
+    );
   }
+  await pool.query(
+    `UPDATE tblPermission
+     SET status = 'Inactive'
+     WHERE module_key NOT IN ('masters', 'transactions', 'utilities', 'reports', 'consolidation', 'security', 'hr')`
+  );
 
   const [receiptCountRows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS count FROM tblReceipt`

@@ -23,26 +23,38 @@ const buildPermissionTree = (
   permissions: RowDataPacket[],
   allowedIds: Set<number>
 ) => {
-  const modules = new Map<
-    string,
-    {
-      moduleKey: string;
-      moduleName: string;
-      pages: Map<
-        string,
-        {
-          pageKey: string;
-          pageName: string;
-          actions: Array<{
-            permissionId: number;
-            actionKey: string;
-            actionName: string;
-            allowed: boolean;
-          }>;
-        }
-      >;
-    }
-  >();
+  type ActionNode = {
+    permissionId: number;
+    actionKey: string;
+    actionName: string;
+    allowed: boolean;
+  };
+  type PageNode = {
+    pageKey: string;
+    pageName: string;
+    actions: ActionNode[];
+  };
+  type SubModuleNode = {
+    subModuleKey: string;
+    subModuleName: string;
+    pages: Map<string, PageNode>;
+  };
+  type ModuleNode = {
+    moduleKey: string;
+    moduleName: string;
+    subModules: Map<string, SubModuleNode>;
+  };
+
+  const modules = new Map<string, ModuleNode>();
+  const moduleOrder = [
+    'masters',
+    'transactions',
+    'utilities',
+    'reports',
+    'consolidation',
+    'security',
+    'hr',
+  ];
 
   for (const row of permissions) {
     const moduleKey = String(row.module_key);
@@ -50,19 +62,29 @@ const buildPermissionTree = (
       modules.set(moduleKey, {
         moduleKey,
         moduleName: String(row.module_name),
-        pages: new Map(),
+        subModules: new Map(),
       });
     }
     const module = modules.get(moduleKey)!;
+    const subModuleKey = String(row.sub_module_key || 'general');
+    const subModuleName = String(row.sub_module_name || 'General');
+    if (!module.subModules.has(subModuleKey)) {
+      module.subModules.set(subModuleKey, {
+        subModuleKey,
+        subModuleName,
+        pages: new Map(),
+      });
+    }
+    const subModule = module.subModules.get(subModuleKey)!;
     const pageKey = String(row.page_key);
-    if (!module.pages.has(pageKey)) {
-      module.pages.set(pageKey, {
+    if (!subModule.pages.has(pageKey)) {
+      subModule.pages.set(pageKey, {
         pageKey,
         pageName: String(row.page_name),
         actions: [],
       });
     }
-    module.pages.get(pageKey)!.actions.push({
+    subModule.pages.get(pageKey)!.actions.push({
       permissionId: Number(row.permission_id),
       actionKey: String(row.action_key),
       actionName: String(row.action_name),
@@ -70,10 +92,21 @@ const buildPermissionTree = (
     });
   }
 
-  return Array.from(modules.values()).map((module) => ({
+  const sortedModules = Array.from(modules.values()).sort((a, b) => {
+    const ai = moduleOrder.indexOf(a.moduleKey);
+    const bi = moduleOrder.indexOf(b.moduleKey);
+    return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
+  });
+
+  return sortedModules.map((module) => ({
     moduleKey: module.moduleKey,
     moduleName: module.moduleName,
-    pages: Array.from(module.pages.values()),
+    subModules: Array.from(module.subModules.values()).map((subModule) => ({
+      subModuleKey: subModule.subModuleKey,
+      subModuleName: subModule.subModuleName,
+      pageCount: subModule.pages.size,
+      pages: Array.from(subModule.pages.values()),
+    })),
   }));
 };
 
@@ -129,14 +162,29 @@ router.put(
     );
     if (!roleRows[0]) throw AppError.notFound('Role not found.');
 
+    if (permissionIds.length > 0) {
+      const placeholders = permissionIds.map(() => '?').join(',');
+      const [validRows] = await pool.query<RowDataPacket[]>(
+        `SELECT permission_id FROM tblPermission
+         WHERE status = 'Active' AND permission_id IN (${placeholders})`,
+        permissionIds
+      );
+      const validIds = new Set(validRows.map((row) => Number(row.permission_id)));
+      const invalid = permissionIds.filter((id: number) => !validIds.has(id));
+      if (invalid.length > 0) {
+        throw AppError.validation('One or more permission IDs are invalid.');
+      }
+    }
+
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
       await connection.query(`DELETE FROM tblRolePermission WHERE role_id = ?`, [roleId]);
-      for (const permissionId of permissionIds) {
+      if (permissionIds.length > 0) {
+        const values = permissionIds.map((permissionId: number) => [roleId, permissionId, 1]);
         await connection.query(
-          `INSERT INTO tblRolePermission (role_id, permission_id, is_allowed) VALUES (?, ?, 1)`,
-          [roleId, permissionId]
+          `INSERT INTO tblRolePermission (role_id, permission_id, is_allowed) VALUES ?`,
+          [values]
         );
       }
       await connection.commit();
