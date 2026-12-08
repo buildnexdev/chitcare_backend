@@ -1,0 +1,1 @@
+export { default as reportFooterRoutes } from './reportFooter.routes';

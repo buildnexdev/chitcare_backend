@@ -50,10 +50,12 @@ const mapRow = (row: RowDataPacket) => ({
   memberId: Number(row.member_id),
   chitNumber: row.chit_number ?? null,
   subscriberName: row.subscriber_name,
-  chitReference: `${row.chit_group_code ?? ''}${row.chit_number ? `/${row.chit_number}` : ''}`.replace(
-    /^\//,
-    ''
-  ),
+  chitReference: (() => {
+    const group = row.chit_group_code ?? '';
+    const chit = row.chit_number ?? '';
+    if (group && chit) return `${group} - ${chit}`;
+    return group || chit || '';
+  })(),
   suitCauseId: row.suit_cause_id ? Number(row.suit_cause_id) : null,
   suitCauseName: row.suit_cause_name ?? null,
   courtId: row.court_id ? Number(row.court_id) : null,
@@ -64,6 +66,8 @@ const mapRow = (row: RowDataPacket) => ({
   suitFileDate: row.suit_file_date ?? null,
   principalAmount: Number(row.principal_amount ?? 0),
   legalCostAmount: Number(row.legal_cost_amount ?? 0),
+  incCharges: Number(row.inc_charges ?? 0),
+  miscellaneous: Number(row.miscellaneous ?? 0),
   claimAmount: Number(row.claim_amount ?? 0),
   dueAmount: Number(row.due_amount ?? 0),
   paidUpTo: row.paid_up_to ?? null,
@@ -72,6 +76,7 @@ const mapRow = (row: RowDataPacket) => ({
   lessAtCredit: Number(row.less_at_credit ?? 0),
   previousDue: Number(row.previous_due ?? 0),
   interestAmount: Number(row.interest_amount ?? 0),
+  legalNoticeDate: row.legal_notice_date ?? null,
   caseStatus: row.case_status,
   documentSuitAgreement: row.document_suit_agreement ?? null,
   documentPaymentStatement: row.document_payment_statement ?? null,
@@ -267,6 +272,8 @@ router.post(
         ? numOrZero(body.principalAmount)
         : subscriber.principalAmount;
     const legalCostAmount = numOrZero(body.legalCostAmount);
+    const incCharges = numOrZero(body.incCharges);
+    const miscellaneous = numOrZero(body.miscellaneous);
     const interestAmount = numOrZero(body.interestAmount);
     const lessPaid =
       body.lessPaid !== undefined && body.lessPaid !== ''
@@ -284,12 +291,20 @@ router.post(
       body.chitAmount !== undefined && body.chitAmount !== ''
         ? numOrZero(body.chitAmount)
         : subscriber.chitAmount;
-    const claimAmount = Number(
-      (principalAmount + interestAmount + legalCostAmount + previousDue).toFixed(2)
+    const computedClaim = Number(
+      (
+        principalAmount +
+        legalCostAmount +
+        incCharges +
+        miscellaneous +
+        interestAmount
+      ).toFixed(2)
     );
-    const dueAmount = Number(
-      Math.max(0, claimAmount - lessPaid - lessAtCredit).toFixed(2)
-    );
+    const claimAmount =
+      body.claimAmount !== undefined && body.claimAmount !== ''
+        ? numOrZero(body.claimAmount)
+        : computedClaim;
+    const dueAmount = Number(Math.max(0, claimAmount - lessPaid - lessAtCredit).toFixed(2));
 
     const suitFileCode = emptyToNull(body.suitFileCode) ?? (await generateCode());
 
@@ -297,11 +312,12 @@ router.post(
       `INSERT INTO tblSuitFile (
          suit_file_code, branch_id, chit_group_id, group_member_id, member_id, chit_number,
          subscriber_name, suit_cause_id, court_id, advocate_id, suit_number, suit_file_date,
-         principal_amount, legal_cost_amount, claim_amount, due_amount, paid_up_to, chit_amount,
-         less_paid, less_at_credit, previous_due, interest_amount, case_status,
-         document_suit_agreement, document_payment_statement, document_legal_notice,
-         document_court_filing, document_other, legal_handover_id, remarks, status, created_by
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?)`,
+         principal_amount, legal_cost_amount, inc_charges, miscellaneous, claim_amount, due_amount,
+         paid_up_to, chit_amount, less_paid, less_at_credit, previous_due, interest_amount,
+         legal_notice_date, case_status, document_suit_agreement, document_payment_statement,
+         document_legal_notice, document_court_filing, document_other, legal_handover_id, remarks,
+         status, created_by
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?)`,
       [
         suitFileCode,
         branchId,
@@ -317,6 +333,8 @@ router.post(
         emptyToNull(body.suitFileDate),
         principalAmount,
         legalCostAmount,
+        incCharges,
+        miscellaneous,
         claimAmount,
         dueAmount,
         emptyToNull(body.paidUpTo),
@@ -325,6 +343,7 @@ router.post(
         lessAtCredit,
         previousDue,
         interestAmount,
+        emptyToNull(body.legalNoticeDate),
         caseStatus,
         emptyToNull(body.documentSuitAgreement),
         emptyToNull(body.documentPaymentStatement),
@@ -376,6 +395,12 @@ router.put(
     const legalCostAmount = numOrZero(
       body.legalCostAmount !== undefined ? body.legalCostAmount : existing.legal_cost_amount
     );
+    const incCharges = numOrZero(
+      body.incCharges !== undefined ? body.incCharges : existing.inc_charges
+    );
+    const miscellaneous = numOrZero(
+      body.miscellaneous !== undefined ? body.miscellaneous : existing.miscellaneous
+    );
     const interestAmount = numOrZero(
       body.interestAmount !== undefined ? body.interestAmount : existing.interest_amount
     );
@@ -391,20 +416,31 @@ router.put(
     const chitAmount = numOrZero(
       body.chitAmount !== undefined ? body.chitAmount : existing.chit_amount
     );
-    const claimAmount = Number(
-      (principalAmount + interestAmount + legalCostAmount + previousDue).toFixed(2)
+    const computedClaim = Number(
+      (
+        principalAmount +
+        legalCostAmount +
+        incCharges +
+        miscellaneous +
+        interestAmount
+      ).toFixed(2)
     );
+    const claimAmount =
+      body.claimAmount !== undefined && body.claimAmount !== ''
+        ? numOrZero(body.claimAmount)
+        : computedClaim;
     const dueAmount = Number(Math.max(0, claimAmount - lessPaid - lessAtCredit).toFixed(2));
 
     await pool.query(
       `UPDATE tblSuitFile SET
          branch_id = ?, chit_group_id = ?, group_member_id = ?, member_id = ?, chit_number = ?,
          subscriber_name = ?, suit_cause_id = ?, court_id = ?, advocate_id = ?, suit_number = ?,
-         suit_file_date = ?, principal_amount = ?, legal_cost_amount = ?, claim_amount = ?,
-         due_amount = ?, paid_up_to = ?, chit_amount = ?, less_paid = ?, less_at_credit = ?,
-         previous_due = ?, interest_amount = ?, case_status = ?,
-         document_suit_agreement = ?, document_payment_statement = ?, document_legal_notice = ?,
-         document_court_filing = ?, document_other = ?, legal_handover_id = ?, remarks = ?
+         suit_file_date = ?, principal_amount = ?, legal_cost_amount = ?, inc_charges = ?,
+         miscellaneous = ?, claim_amount = ?, due_amount = ?, paid_up_to = ?, chit_amount = ?,
+         less_paid = ?, less_at_credit = ?, previous_due = ?, interest_amount = ?,
+         legal_notice_date = ?, case_status = ?, document_suit_agreement = ?,
+         document_payment_statement = ?, document_legal_notice = ?, document_court_filing = ?,
+         document_other = ?, legal_handover_id = ?, remarks = ?
        WHERE suit_file_id = ?`,
       [
         branchId,
@@ -420,6 +456,8 @@ router.put(
         emptyToNull(body.suitFileDate),
         principalAmount,
         legalCostAmount,
+        incCharges,
+        miscellaneous,
         claimAmount,
         dueAmount,
         emptyToNull(body.paidUpTo),
@@ -428,6 +466,9 @@ router.put(
         lessAtCredit,
         previousDue,
         interestAmount,
+        body.legalNoticeDate !== undefined
+          ? emptyToNull(body.legalNoticeDate)
+          : (existing.legal_notice_date ?? null),
         caseStatus,
         emptyToNull(body.documentSuitAgreement),
         emptyToNull(body.documentPaymentStatement),

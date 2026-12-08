@@ -205,6 +205,27 @@ const validateTemplatePlaceholders = (template: string, voucherTypes: string[]) 
   }
 };
 
+const normalizeNarrationInput = (body: Record<string, unknown>) => {
+  const narrationTemplate =
+    emptyToNull(body.narrationTemplate) ?? emptyToNull(body.narration) ?? null;
+  const narrationTitle =
+    emptyToNull(body.narrationTitle) ??
+    (narrationTemplate ? narrationTemplate.slice(0, 80) : null);
+  const narrationType = emptyToNull(body.narrationType) ?? 'General';
+  const voucherTypes = toStringArray(body.voucherTypes);
+  const effectiveVoucherTypes =
+    voucherTypes.length > 0 ? voucherTypes : ['Journal Voucher'];
+  const ledgerAccountId = intOrNull(body.ledgerAccountId);
+
+  return {
+    narrationTemplate,
+    narrationTitle,
+    narrationType,
+    effectiveVoucherTypes,
+    ledgerAccountId,
+  };
+};
+
 const mapRow = (row: RowDataPacket) => ({
   narrationId: Number(row.narration_id),
   narrationCode: row.narration_code,
@@ -212,6 +233,8 @@ const mapRow = (row: RowDataPacket) => ({
   narrationType: row.narration_type,
   narrationTemplate: row.narration_template,
   description: row.description ?? null,
+  ledgerAccountId: row.ledger_account_id ? Number(row.ledger_account_id) : null,
+  accountName: row.ledger_account_name ?? null,
   branchScope: row.branch_scope,
   isDefault: Boolean(row.is_default),
   allowManualEditing: Boolean(row.allow_manual_editing),
@@ -242,6 +265,7 @@ const mapRow = (row: RowDataPacket) => ({
 
 const detailSelect = `
   n.*,
+  la.account_name AS ledger_account_name,
   (
     SELECT GROUP_CONCAT(vt.voucher_type ORDER BY vt.voucher_type SEPARATOR '|')
     FROM tblStandardNarrationVoucherType vt
@@ -429,6 +453,7 @@ router.get(
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT ${detailSelect}
        FROM tblStandardNarration n
+       LEFT JOIN tblAccount la ON la.account_id = n.ledger_account_id
        WHERE ${where}
        ORDER BY COALESCE(n.display_order, 9999) ASC, n.narration_title ASC
        LIMIT ? OFFSET ?`,
@@ -472,6 +497,7 @@ router.get(
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT ${detailSelect}
        FROM tblStandardNarration n
+       LEFT JOIN tblAccount la ON la.account_id = n.ledger_account_id
        WHERE n.narration_id = ?
        LIMIT 1`,
       [narrationId]
@@ -508,17 +534,22 @@ router.post(
   '/',
   asyncHandler(async (request, response) => {
     const body = request.body as Record<string, unknown>;
-    const narrationTitle = emptyToNull(body.narrationTitle);
-    const narrationType = emptyToNull(body.narrationType);
-    const narrationTemplate = emptyToNull(body.narrationTemplate);
+    const normalized = normalizeNarrationInput(body);
+    const narrationTitle = normalized.narrationTitle;
+    const narrationType = normalized.narrationType;
+    const narrationTemplate = normalized.narrationTemplate;
+    const voucherTypes = normalized.effectiveVoucherTypes;
+    const ledgerAccountId = normalized.ledgerAccountId;
     const status = emptyToNull(body.status) ?? 'Active';
     const branchScope = emptyToNull(body.branchScope) ?? 'All Branches';
-    const voucherTypes = toStringArray(body.voucherTypes);
     const branchIds = toIdArray(body.branchIds);
     const isDefault = boolToTiny(body.isDefault, false);
 
-    if (!narrationTitle || !narrationType || !narrationTemplate) {
-      throw AppError.validation('Narration title, type and template are required.');
+    if (!narrationTemplate) {
+      throw AppError.validation('Narration text is required.');
+    }
+    if (!narrationTitle || !narrationType) {
+      throw AppError.validation('Narration title and type are required.');
     }
     if (!NARRATION_TYPES.includes(narrationType as (typeof NARRATION_TYPES)[number])) {
       throw AppError.validation('Invalid narration type.');
@@ -538,7 +569,9 @@ router.post(
       throw AppError.validation('Select at least one branch when branch scope is Selected Branches.');
     }
 
-    validateTemplatePlaceholders(narrationTemplate, voucherTypes);
+    if (extractPlaceholders(narrationTemplate).length > 0) {
+      validateTemplatePlaceholders(narrationTemplate, voucherTypes);
+    }
 
     const connection = await pool.getConnection();
     try {
@@ -556,18 +589,28 @@ router.post(
         throw AppError.exists('Narration code already exists.');
       }
 
+      const [dupText] = await connection.query<RowDataPacket[]>(
+        `SELECT narration_id FROM tblStandardNarration
+         WHERE TRIM(narration_template) = ? LIMIT 1`,
+        [narrationTemplate]
+      );
+      if (dupText[0]) {
+        throw AppError.exists('A standard narration with the same narration text already exists.');
+      }
+
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblStandardNarration (
            narration_code, narration_title, narration_type, narration_template, description,
-           branch_scope, is_default, allow_manual_editing, display_order, effective_from,
-           effective_to, status, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           ledger_account_id, branch_scope, is_default, allow_manual_editing, display_order,
+           effective_from, effective_to, status, created_by
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           narrationCode,
           narrationTitle,
           narrationType,
           narrationTemplate,
           emptyToNull(body.description),
+          ledgerAccountId,
           branchScope,
           isDefault,
           boolToTiny(body.allowManualEditing, true),
@@ -628,13 +671,23 @@ router.put(
     }
     const existing = existingRows[0];
     const body = request.body as Record<string, unknown>;
+    const normalized = normalizeNarrationInput(body);
 
-    const narrationTitle = emptyToNull(body.narrationTitle);
-    const narrationType = emptyToNull(body.narrationType) ?? existing.narration_type;
-    const narrationTemplate = emptyToNull(body.narrationTemplate);
+    const narrationTitle =
+      normalized.narrationTitle ?? emptyToNull(existing.narration_title);
+    const narrationType = normalized.narrationType ?? existing.narration_type;
+    const narrationTemplate =
+      normalized.narrationTemplate ?? emptyToNull(existing.narration_template);
+    const voucherTypes =
+      normalized.effectiveVoucherTypes.length > 0
+        ? normalized.effectiveVoucherTypes
+        : toStringArray(body.voucherTypes);
+    const ledgerAccountId =
+      body.ledgerAccountId !== undefined
+        ? normalized.ledgerAccountId
+        : intOrNull(existing.ledger_account_id);
     const status = emptyToNull(body.status) ?? existing.status;
     const branchScope = emptyToNull(body.branchScope) ?? existing.branch_scope;
-    const voucherTypes = toStringArray(body.voucherTypes);
     const branchIds = toIdArray(body.branchIds);
     const isDefault = boolToTiny(body.isDefault, Boolean(existing.is_default));
 
@@ -659,7 +712,9 @@ router.put(
       throw AppError.validation('Select at least one branch when branch scope is Selected Branches.');
     }
 
-    validateTemplatePlaceholders(narrationTemplate, voucherTypes);
+    if (extractPlaceholders(narrationTemplate).length > 0) {
+      validateTemplatePlaceholders(narrationTemplate, voucherTypes);
+    }
 
     const narrationCode = emptyToNull(body.narrationCode) ?? existing.narration_code;
     if (narrationCode !== existing.narration_code) {
@@ -673,6 +728,15 @@ router.put(
       }
     }
 
+    const [dupText] = await pool.query<RowDataPacket[]>(
+      `SELECT narration_id FROM tblStandardNarration
+       WHERE TRIM(narration_template) = ? AND narration_id <> ? LIMIT 1`,
+      [narrationTemplate, narrationId]
+    );
+    if (dupText[0]) {
+      throw AppError.exists('A standard narration with the same narration text already exists.');
+    }
+
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
@@ -683,6 +747,7 @@ router.put(
              narration_type = ?,
              narration_template = ?,
              description = ?,
+             ledger_account_id = ?,
              branch_scope = ?,
              is_default = ?,
              allow_manual_editing = ?,
@@ -698,6 +763,7 @@ router.put(
           narrationType,
           narrationTemplate,
           emptyToNull(body.description),
+          ledgerAccountId,
           branchScope,
           isDefault,
           boolToTiny(body.allowManualEditing, true),
@@ -709,7 +775,9 @@ router.put(
         ]
       );
 
-      await upsertMappings(connection, narrationId, voucherTypes, branchScope, branchIds);
+      const typesForMapping =
+        voucherTypes.length > 0 ? voucherTypes : ['Journal Voucher'];
+      await upsertMappings(connection, narrationId, typesForMapping, branchScope, branchIds);
 
       if (isDefault && status === 'Active') {
         await clearConflictingDefaults(
@@ -783,6 +851,50 @@ router.patch(
         { narrationId, status: nextStatus },
         nextStatus === 'Inactive' ? 'Standard narration deactivated' : 'Standard narration activated'
       );
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.delete(
+  '/:narrationId',
+  asyncHandler(async (request, response) => {
+    const narrationId = Number(request.params.narrationId);
+    if (!Number.isInteger(narrationId) || narrationId < 1) {
+      throw AppError.invalid('Invalid narrationId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT narration_id FROM tblStandardNarration WHERE narration_id = ? LIMIT 1`,
+      [narrationId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Standard narration not found.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(
+        `DELETE FROM tblStandardNarrationVoucherType WHERE narration_id = ?`,
+        [narrationId]
+      );
+      await connection.query(`DELETE FROM tblStandardNarrationBranch WHERE narration_id = ?`, [
+        narrationId,
+      ]);
+      await connection.query(
+        `DELETE FROM tblStandardNarrationStatusHistory WHERE narration_id = ?`,
+        [narrationId]
+      );
+      await connection.query(`DELETE FROM tblStandardNarration WHERE narration_id = ?`, [
+        narrationId,
+      ]);
+      await connection.commit();
+      sendSuccess(response, { narrationId }, 'Standard narration deleted');
     } catch (error) {
       await connection.rollback();
       throw error;

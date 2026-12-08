@@ -122,14 +122,44 @@ const mapRow = (row: RowDataPacket) => ({
   branchNames: row.branch_names ?? null,
 });
 
+const fetchActiveBranchIds = async (connection: PoolConnection): Promise<number[]> => {
+  const [rows] = await connection.query<RowDataPacket[]>(
+    `SELECT branchID AS branch_id FROM tblBranch WHERE COALESCE(isActive, 1) = 1`
+  );
+  return rows
+    .map((row) => Number(row.branch_id))
+    .filter((id) => Number.isInteger(id) && id > 0);
+};
+
+const resolveLedgerAccount = async (expenseLedgerAccountId: number) => {
+  const [ledgerRows] = await pool.query<RowDataPacket[]>(
+    `SELECT account_id, account_group_id, status FROM tblAccount WHERE account_id = ? LIMIT 1`,
+    [expenseLedgerAccountId]
+  );
+  if (!ledgerRows[0]) {
+    throw AppError.validation('Expense ledger account not found.');
+  }
+  return {
+    expenseLedgerAccountId: Number(ledgerRows[0].account_id),
+    expenseAccountGroupId: Number(ledgerRows[0].account_group_id),
+  };
+};
+
 const upsertMappings = async (
   connection: PoolConnection,
   categoryId: number,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  mode: 'create' | 'update' = 'create'
 ) => {
-  const branchIds = toIdArray(body.branchIds);
+  let branchIds = toIdArray(body.branchIds);
   if (branchIds.length === 0) {
-    throw AppError.validation('At least one applicable branch is required.');
+    if (mode === 'update') {
+      return;
+    }
+    branchIds = await fetchActiveBranchIds(connection);
+    if (branchIds.length === 0) {
+      throw AppError.validation('At least one applicable branch is required.');
+    }
   }
 
   await connection.query(`DELETE FROM tblCostCategoryBranchMapping WHERE category_id = ?`, [
@@ -192,6 +222,8 @@ router.get(
   '/',
   asyncHandler(async (request, response) => {
     const search = typeof request.query.search === 'string' ? request.query.search.trim() : '';
+    const accountName =
+      typeof request.query.accountName === 'string' ? request.query.accountName.trim() : '';
     const categoryType =
       typeof request.query.categoryType === 'string' ? request.query.categoryType.trim() : '';
     const costNature =
@@ -217,6 +249,10 @@ router.get(
       );
       const like = `%${search}%`;
       params.push(like, like, like, like);
+    }
+    if (accountName) {
+      filters.push('a.account_name LIKE ?');
+      params.push(`%${accountName}%`);
     }
     if (categoryType) {
       filters.push('c.category_type = ?');
@@ -419,23 +455,15 @@ router.post(
   asyncHandler(async (request, response) => {
     const body = request.body as Record<string, unknown>;
     const categoryName = emptyToNull(body.categoryName);
-    const categoryType = emptyToNull(body.categoryType);
-    const costNature = emptyToNull(body.costNature);
-    const expenseAccountGroupId = intOrNull(body.expenseAccountGroupId);
+    const categoryType = emptyToNull(body.categoryType) ?? 'Indirect Cost';
+    const costNature = emptyToNull(body.costNature) ?? 'Variable';
+    let expenseAccountGroupId = intOrNull(body.expenseAccountGroupId);
     const expenseLedgerAccountId = intOrNull(body.expenseLedgerAccountId);
     const status = emptyToNull(body.status) ?? 'Active';
     const budgetApplicable = boolToTiny(body.budgetApplicable, false);
 
-    if (
-      !categoryName ||
-      !categoryType ||
-      !costNature ||
-      !expenseAccountGroupId ||
-      !expenseLedgerAccountId
-    ) {
-      throw AppError.validation(
-        'Category name, type, cost nature, expense account group and expense ledger are required.'
-      );
+    if (!categoryName || !expenseLedgerAccountId) {
+      throw AppError.validation('Category name and expense ledger account are required.');
     }
     if (!CATEGORY_TYPES.includes(categoryType as (typeof CATEGORY_TYPES)[number])) {
       throw AppError.validation('Invalid category type.');
@@ -447,6 +475,15 @@ router.post(
       throw AppError.validation('Budget period is required when budget is applicable.');
     }
 
+    const ledgerAccount = await resolveLedgerAccount(expenseLedgerAccountId);
+    if (!expenseAccountGroupId) {
+      expenseAccountGroupId = ledgerAccount.expenseAccountGroupId;
+    } else if (expenseAccountGroupId !== ledgerAccount.expenseAccountGroupId) {
+      throw AppError.validation(
+        'Expense ledger must belong to the selected expense account group.'
+      );
+    }
+
     const [groupRows] = await pool.query<RowDataPacket[]>(
       `SELECT group_id, primary_group FROM tblAccountGroup WHERE group_id = ? LIMIT 1`,
       [expenseAccountGroupId]
@@ -455,15 +492,12 @@ router.post(
       throw AppError.validation('Expense account group not found.');
     }
 
-    const [ledgerRows] = await pool.query<RowDataPacket[]>(
-      `SELECT account_id, account_group_id FROM tblAccount
-       WHERE account_id = ? AND account_group_id = ? LIMIT 1`,
-      [expenseLedgerAccountId, expenseAccountGroupId]
+    const [nameDup] = await pool.query<RowDataPacket[]>(
+      `SELECT category_id FROM tblCostCategory WHERE LOWER(category_name) = LOWER(?) LIMIT 1`,
+      [categoryName]
     );
-    if (!ledgerRows[0]) {
-      throw AppError.validation(
-        'Expense ledger must belong to the selected expense account group.'
-      );
+    if (nameDup[0]) {
+      throw AppError.exists('Cost category name already exists.');
     }
 
     const parentCategoryId = intOrNull(body.parentCategoryId);
@@ -528,7 +562,7 @@ router.post(
       );
 
       const categoryId = Number(result.insertId);
-      await upsertMappings(connection, categoryId, body);
+      await upsertMappings(connection, categoryId, body, 'create');
       await writeStatusHistory(
         connection,
         categoryId,
@@ -569,17 +603,15 @@ router.put(
     const categoryName = emptyToNull(body.categoryName);
     const categoryType = emptyToNull(body.categoryType) ?? existing.category_type;
     const costNature = emptyToNull(body.costNature) ?? existing.cost_nature;
-    const expenseAccountGroupId =
+    let expenseAccountGroupId =
       intOrNull(body.expenseAccountGroupId) ?? Number(existing.expense_account_group_id);
-    const expenseLedgerAccountId =
+    let expenseLedgerAccountId =
       intOrNull(body.expenseLedgerAccountId) ?? Number(existing.expense_ledger_account_id);
     const status = emptyToNull(body.status) ?? existing.status;
     const budgetApplicable = boolToTiny(body.budgetApplicable, Boolean(existing.budget_applicable));
 
-    if (!categoryName || !expenseAccountGroupId || !expenseLedgerAccountId) {
-      throw AppError.validation(
-        'Category name, expense account group and expense ledger are required.'
-      );
+    if (!categoryName || !expenseLedgerAccountId) {
+      throw AppError.validation('Category name and expense ledger account are required.');
     }
     if (budgetApplicable && !emptyToNull(body.budgetPeriod) && !existing.budget_period) {
       throw AppError.validation('Budget period is required when budget is applicable.');
@@ -590,15 +622,25 @@ router.put(
       throw AppError.validation('A category cannot be its own parent.');
     }
 
-    const [ledgerRows] = await pool.query<RowDataPacket[]>(
-      `SELECT account_id FROM tblAccount
-       WHERE account_id = ? AND account_group_id = ? LIMIT 1`,
-      [expenseLedgerAccountId, expenseAccountGroupId]
+    const ledgerAccount = await resolveLedgerAccount(expenseLedgerAccountId);
+    expenseLedgerAccountId = ledgerAccount.expenseLedgerAccountId;
+    if (intOrNull(body.expenseAccountGroupId)) {
+      if (expenseAccountGroupId !== ledgerAccount.expenseAccountGroupId) {
+        throw AppError.validation(
+          'Expense ledger must belong to the selected expense account group.'
+        );
+      }
+    } else {
+      expenseAccountGroupId = ledgerAccount.expenseAccountGroupId;
+    }
+
+    const [nameDup] = await pool.query<RowDataPacket[]>(
+      `SELECT category_id FROM tblCostCategory
+       WHERE LOWER(category_name) = LOWER(?) AND category_id <> ? LIMIT 1`,
+      [categoryName, categoryId]
     );
-    if (!ledgerRows[0]) {
-      throw AppError.validation(
-        'Expense ledger must belong to the selected expense account group.'
-      );
+    if (nameDup[0]) {
+      throw AppError.exists('Cost category name already exists.');
     }
 
     const categoryCode = emptyToNull(body.categoryCode) ?? existing.category_code;
@@ -683,7 +725,7 @@ router.put(
         ]
       );
 
-      await upsertMappings(connection, categoryId, body);
+      await upsertMappings(connection, categoryId, body, 'update');
       await writeStatusHistory(
         connection,
         categoryId,
@@ -694,6 +736,48 @@ router.put(
       );
       await connection.commit();
       sendSuccess(response, { categoryId }, 'Cost category updated');
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.patch(
+  '/:categoryId/activate',
+  asyncHandler(async (request, response) => {
+    const categoryId = Number(request.params.categoryId);
+    if (!Number.isInteger(categoryId) || categoryId < 1) {
+      throw AppError.invalid('Invalid categoryId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT category_id, status FROM tblCostCategory WHERE category_id = ? LIMIT 1`,
+      [categoryId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Cost category not found.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(
+        `UPDATE tblCostCategory SET status = 'Active', updated_at = CURRENT_TIMESTAMP WHERE category_id = ?`,
+        [categoryId]
+      );
+      await writeStatusHistory(
+        connection,
+        categoryId,
+        rows[0].status,
+        'Active',
+        request.user?.userId ?? null,
+        'Cost category activated'
+      );
+      await connection.commit();
+      sendSuccess(response, { categoryId, status: 'Active' }, 'Cost category activated');
     } catch (error) {
       await connection.rollback();
       throw error;
@@ -750,6 +834,72 @@ router.patch(
       );
       await connection.commit();
       sendSuccess(response, { categoryId, status: 'Inactive' }, 'Cost category deactivated');
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.delete(
+  '/:categoryId',
+  asyncHandler(async (request, response) => {
+    const categoryId = Number(request.params.categoryId);
+    if (!Number.isInteger(categoryId) || categoryId < 1) {
+      throw AppError.invalid('Invalid categoryId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT category_id, is_system_category FROM tblCostCategory WHERE category_id = ? LIMIT 1`,
+      [categoryId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Cost category not found.');
+    }
+    if (Boolean(rows[0].is_system_category)) {
+      throw AppError.validation('System cost categories cannot be deleted.');
+    }
+
+    const [childRows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM tblCostCategory WHERE parent_category_id = ?`,
+      [categoryId]
+    );
+    if (Number(childRows[0]?.total ?? 0) > 0) {
+      throw AppError.validation('Delete or reassign child categories before deleting this category.');
+    }
+
+    const [budgetRows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM tblAccountBudget WHERE cost_category_id = ?`,
+      [categoryId]
+    );
+    if (Number(budgetRows[0]?.total ?? 0) > 0) {
+      throw AppError.validation('Cost category is linked to account budgets and cannot be deleted.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(
+        `DELETE FROM tblCostCategoryBranchMapping WHERE category_id = ?`,
+        [categoryId]
+      );
+      await connection.query(
+        `DELETE FROM tblCostCategoryDepartmentMapping WHERE category_id = ?`,
+        [categoryId]
+      );
+      await connection.query(
+        `DELETE FROM tblCostCategoryCostCenterMapping WHERE category_id = ?`,
+        [categoryId]
+      );
+      await connection.query(
+        `DELETE FROM tblCostCategoryStatusHistory WHERE category_id = ?`,
+        [categoryId]
+      );
+      await connection.query(`DELETE FROM tblCostCategory WHERE category_id = ?`, [categoryId]);
+      await connection.commit();
+      sendSuccess(response, { categoryId }, 'Cost category deleted');
     } catch (error) {
       await connection.rollback();
       throw error;

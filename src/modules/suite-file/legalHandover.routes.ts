@@ -103,7 +103,25 @@ const buildFinancePreview = async (groupMemberId: number) => {
        ${memberNameExpr('m')} AS subscriber_name,
        g.branch_id, g.group_code, g.group_name, g.group_start_date,
        f.total_chit_value, f.monthly_subscription_amount, f.chit_duration_months,
-       f.late_payment_penalty
+       f.late_payment_penalty,
+       (
+         SELECT CONCAT_WS(', ',
+           NULLIF(TRIM(ma.address_line1), ''),
+           NULLIF(TRIM(ma.address_line2), ''),
+           NULLIF(TRIM(ma.city), ''),
+           NULLIF(TRIM(ma.district), ''),
+           NULLIF(TRIM(ma.state), ''),
+           NULLIF(TRIM(ma.pincode), '')
+         )
+         FROM tblMemberAddress ma
+         WHERE ma.member_id = m.member_id
+         ORDER BY CASE
+           WHEN LOWER(ma.address_type) = 'current' THEN 1
+           WHEN LOWER(ma.address_type) = 'residential' THEN 2
+           ELSE 3
+         END, ma.address_id ASC
+         LIMIT 1
+       ) AS member_address
      FROM tblChitGroupMember gm
      INNER JOIN tblMember m ON m.member_id = gm.member_id
      INNER JOIN tblChitGroup g ON g.group_id = gm.group_id
@@ -121,6 +139,9 @@ const buildFinancePreview = async (groupMemberId: number) => {
   const totalPaidAmount = 0;
   const principalOutstanding = Math.max(0, totalDues - totalPaidAmount);
   const penaltyAmount = Number(row.late_payment_penalty ?? 0);
+  const flAmount = Number(row.total_chit_value ?? totalDues);
+  const paidInstallments = 0;
+  const runningInstallment = Math.min(months, Math.max(1, paidInstallments + 1));
   const installmentHistory = Array.from({ length: Math.min(months, 12) }, (_, index) => ({
     installment: index + 1,
     dueAmount: monthly,
@@ -129,6 +150,11 @@ const buildFinancePreview = async (groupMemberId: number) => {
     status: 'Pending',
   }));
 
+  const enrollment = row.enrollment_date ? String(row.enrollment_date).slice(0, 10) : null;
+  const monthLabel = enrollment
+    ? new Date(enrollment).toLocaleString('en-IN', { month: 'short', year: 'numeric' })
+    : '';
+
   return {
     groupMemberId: Number(row.group_member_id),
     groupId: Number(row.group_id),
@@ -136,17 +162,30 @@ const buildFinancePreview = async (groupMemberId: number) => {
     branchId: Number(row.branch_id),
     chitNumber: row.ticket_number ?? null,
     subscriberName: String(row.subscriber_name),
+    memberAddress: row.member_address ? String(row.member_address) : null,
     chitAgreementDate: row.enrollment_date ?? row.group_start_date ?? null,
     chitGroupCode: row.group_code,
     chitGroupName: row.group_name,
     monthlySubscription: monthly,
     chitDurationMonths: months,
-    totalChitValue: Number(row.total_chit_value ?? totalDues),
+    totalChitValue: flAmount,
     principalOutstanding,
     totalDues,
     totalPaidAmount,
     penaltyAmount,
     interestAmount: 0,
+    runningInstallment:
+      months > 0
+        ? `${runningInstallment}${monthLabel ? ` (${monthLabel})` : ''}`
+        : null,
+    paidUpTo: paidInstallments > 0 ? String(paidInstallments) : null,
+    payable: totalDues,
+    paid: totalPaidAmount,
+    balance: principalOutstanding,
+    flAmount,
+    principalAmount: flAmount || principalOutstanding,
+    dueFrom: null as string | null,
+    dueDays: null as number | null,
     installmentHistory,
   };
 };

@@ -36,7 +36,9 @@ const mapListMember = (row: RowDataPacket) => ({
   memberId: Number(row.member_id),
   memberCode: row.member_code,
   memberName: row.member_name,
+  fatherHusbandName: row.father_husband_name ?? null,
   mobileNumber: row.mobile_number,
+  place: row.place_name ?? row.area_name ?? null,
   branchId: Number(row.branch_id),
   branchName: row.branch_name ?? null,
   branchCode: row.branch_code ?? null,
@@ -140,7 +142,14 @@ router.get(
            SELECT COUNT(*)
            FROM tblChitGroupMember cgm
            WHERE cgm.member_id = m.member_id AND cgm.member_status = 'Active'
-         ) AS chit_groups
+         ) AS chit_groups,
+         (
+           SELECT COALESCE(NULLIF(addr.city, ''), NULLIF(addr.district, ''), NULLIF(addr.address_line2, ''))
+           FROM tblMemberAddress addr
+           WHERE addr.member_id = m.member_id
+           ORDER BY CASE addr.address_type WHEN 'Current' THEN 0 WHEN 'Residential' THEN 1 ELSE 2 END, addr.address_id ASC
+           LIMIT 1
+         ) AS place_name
        FROM tblMember m
        LEFT JOIN tblBranch b ON b.branchID = m.branch_id
        LEFT JOIN tblArea a ON a.area_id = m.area_id

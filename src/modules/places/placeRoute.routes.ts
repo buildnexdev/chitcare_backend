@@ -8,6 +8,7 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 import {
   assertUniqueNameInScope,
   emptyToNull,
+  ensureBranchExists,
   ensureCity,
   ensureCountry,
   ensureDistrict,
@@ -15,6 +16,7 @@ import {
   generateSequentialCode,
   intOrNull,
   parseStatus,
+  resolveDefaultGeoChain,
 } from './placeShared';
 
 const router = Router();
@@ -24,6 +26,8 @@ const mapRow = (row: RowDataPacket) => ({
   routeCode: row.route_code,
   routeName: row.route_name,
   description: row.description ?? null,
+  branchId: row.branch_id ? Number(row.branch_id) : null,
+  branchName: row.branch_name ?? null,
   countryId: Number(row.country_id),
   stateId: Number(row.state_id),
   districtId: Number(row.district_id),
@@ -45,6 +49,7 @@ const mapRow = (row: RowDataPacket) => ({
 
 const listSelect = `
   r.*,
+  b.branchName AS branch_name,
   c.country_name,
   c.country_code,
   s.state_name,
@@ -58,6 +63,7 @@ const listSelect = `
 
 const listFrom = `
   FROM tblPlaceRoute r
+  LEFT JOIN tblBranch b ON b.branchID = r.branch_id
   INNER JOIN tblPlaceCountry c ON c.country_id = r.country_id
   INNER JOIN tblPlaceState s ON s.state_id = r.state_id
   INNER JOIN tblPlaceDistrict d ON d.district_id = r.district_id
@@ -65,6 +71,60 @@ const listFrom = `
 `;
 
 router.use(requireAuthentication);
+
+const validateHierarchy = async (
+  countryId: number,
+  stateId: number,
+  districtId: number,
+  cityId: number
+) => {
+  await ensureCountry(countryId);
+  await ensureState(stateId, countryId);
+  await ensureDistrict(districtId, stateId, countryId);
+  await ensureCity(cityId, districtId, stateId, countryId);
+};
+
+const resolveGeoIds = async (body: Record<string, unknown>, existing?: RowDataPacket) => {
+  let countryId = intOrNull(body.countryId) ?? (existing ? Number(existing.country_id) : null);
+  let stateId = intOrNull(body.stateId) ?? (existing ? Number(existing.state_id) : null);
+  let districtId = intOrNull(body.districtId) ?? (existing ? Number(existing.district_id) : null);
+  let cityId = intOrNull(body.cityId) ?? (existing ? Number(existing.city_id) : null);
+
+  if (!countryId || !stateId || !districtId || !cityId) {
+    const defaults = await resolveDefaultGeoChain();
+    countryId = countryId ?? defaults.countryId;
+    stateId = stateId ?? defaults.stateId;
+    districtId = districtId ?? defaults.districtId;
+    cityId = cityId ?? defaults.cityId;
+  }
+
+  await validateHierarchy(countryId, stateId, districtId, cityId);
+  return { countryId, stateId, districtId, cityId };
+};
+
+const assertRouteNameUnique = async (
+  routeName: string,
+  branchId: number | null,
+  excludeId?: number
+) => {
+  if (branchId) {
+    await assertUniqueNameInScope(
+      'tblPlaceRoute',
+      'route_name',
+      routeName,
+      [{ column: 'branch_id', value: branchId }],
+      excludeId ? { column: 'route_id', value: excludeId } : undefined
+    );
+    return;
+  }
+  await assertUniqueNameInScope(
+    'tblPlaceRoute',
+    'route_name',
+    routeName,
+    [],
+    excludeId ? { column: 'route_id', value: excludeId } : undefined
+  );
+};
 
 router.get(
   '/',
@@ -75,6 +135,10 @@ router.get(
     const stateId = intOrNull(request.query.stateId);
     const districtId = intOrNull(request.query.districtId);
     const cityId = intOrNull(request.query.cityId);
+    const branchId = intOrNull(request.query.branchId);
+    const includeNullBranch =
+      String(request.query.includeNullBranch ?? '').toLowerCase() === '1' ||
+      String(request.query.includeNullBranch ?? '').toLowerCase() === 'true';
     const page = Math.max(1, Number(request.query.page ?? 1) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
@@ -108,6 +172,15 @@ router.get(
     if (cityId) {
       filters.push('r.city_id = ?');
       params.push(cityId);
+    }
+    if (branchId) {
+      if (includeNullBranch) {
+        filters.push('(r.branch_id = ? OR r.branch_id IS NULL)');
+        params.push(branchId);
+      } else {
+        filters.push('r.branch_id = ?');
+        params.push(branchId);
+      }
     }
 
     const where = filters.join(' AND ');
@@ -147,35 +220,22 @@ router.get(
   })
 );
 
-const validateHierarchy = async (
-  countryId: number,
-  stateId: number,
-  districtId: number,
-  cityId: number
-) => {
-  await ensureCountry(countryId);
-  await ensureState(stateId, countryId);
-  await ensureDistrict(districtId, stateId, countryId);
-  await ensureCity(cityId, districtId, stateId, countryId);
-};
-
 router.post(
   '/',
   asyncHandler(async (request, response) => {
     const body = request.body ?? {};
     const routeName = emptyToNull(body.routeName);
-    const countryId = intOrNull(body.countryId);
-    const stateId = intOrNull(body.stateId);
-    const districtId = intOrNull(body.districtId);
-    const cityId = intOrNull(body.cityId);
-    if (!routeName || !countryId || !stateId || !districtId || !cityId) {
-      throw AppError.validation('Route name and full location hierarchy are required.');
+    const branchId = intOrNull(body.branchId);
+    if (!routeName) {
+      throw AppError.validation('Route name is required.');
+    }
+    if (!branchId) {
+      throw AppError.validation('Branch is required.');
     }
 
-    await validateHierarchy(countryId, stateId, districtId, cityId);
-    await assertUniqueNameInScope('tblPlaceRoute', 'route_name', routeName, [
-      { column: 'city_id', value: cityId },
-    ]);
+    await ensureBranchExists(branchId);
+    const geo = await resolveGeoIds(body);
+    await assertRouteNameUnique(routeName, branchId);
 
     const connection = await pool.getConnection();
     try {
@@ -185,15 +245,16 @@ router.post(
         (await generateSequentialCode(connection, 'tblPlaceRoute', 'PRT'));
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblPlaceRoute
-           (route_code, route_name, country_id, state_id, district_id, city_id, description, status, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (route_code, route_name, country_id, state_id, district_id, city_id, branch_id, description, status, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           routeCode,
           routeName,
-          countryId,
-          stateId,
-          districtId,
-          cityId,
+          geo.countryId,
+          geo.stateId,
+          geo.districtId,
+          geo.cityId,
+          branchId,
           emptyToNull(body.description),
           parseStatus(body.status, 'Active'),
           request.user?.userId ?? null,
@@ -223,37 +284,46 @@ router.put(
     const id = Number(request.params.id);
     if (!Number.isInteger(id) || id < 1) throw AppError.invalid('Invalid route id.');
 
+    const [existingRows] = await pool.query<RowDataPacket[]>(
+      `SELECT * FROM tblPlaceRoute WHERE route_id = ? LIMIT 1`,
+      [id]
+    );
+    if (!existingRows[0]) throw AppError.notFound('Place route not found.');
+    const existing = existingRows[0];
+
     const body = request.body ?? {};
-    const routeCode = emptyToNull(body.routeCode);
-    const routeName = emptyToNull(body.routeName);
-    const countryId = intOrNull(body.countryId);
-    const stateId = intOrNull(body.stateId);
-    const districtId = intOrNull(body.districtId);
-    const cityId = intOrNull(body.cityId);
-    if (!routeCode || !routeName || !countryId || !stateId || !districtId || !cityId) {
-      throw AppError.validation('Route code, name, and location hierarchy are required.');
+    const routeName = emptyToNull(body.routeName) ?? String(existing.route_name);
+    const routeCode = emptyToNull(body.routeCode) ?? String(existing.route_code);
+    const branchId =
+      body.branchId === undefined ? (existing.branch_id ? Number(existing.branch_id) : null) : intOrNull(body.branchId);
+
+    if (!routeName) {
+      throw AppError.validation('Route name is required.');
+    }
+    if (!branchId) {
+      throw AppError.validation('Branch is required.');
     }
 
-    await validateHierarchy(countryId, stateId, districtId, cityId);
-    await assertUniqueNameInScope('tblPlaceRoute', 'route_name', routeName, [
-      { column: 'city_id', value: cityId },
-    ], { column: 'route_id', value: id });
+    await ensureBranchExists(branchId);
+    const geo = await resolveGeoIds(body, existing);
+    await assertRouteNameUnique(routeName, branchId, id);
 
     try {
       const [result] = await pool.query<ResultSetHeader>(
         `UPDATE tblPlaceRoute
          SET route_code = ?, route_name = ?, country_id = ?, state_id = ?, district_id = ?,
-             city_id = ?, description = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+             city_id = ?, branch_id = ?, description = ?, status = ?, updated_at = CURRENT_TIMESTAMP
          WHERE route_id = ?`,
         [
           routeCode,
           routeName,
-          countryId,
-          stateId,
-          districtId,
-          cityId,
-          emptyToNull(body.description),
-          parseStatus(body.status, 'Active'),
+          geo.countryId,
+          geo.stateId,
+          geo.districtId,
+          geo.cityId,
+          branchId,
+          body.description !== undefined ? emptyToNull(body.description) : existing.description,
+          parseStatus(body.status, existing.status),
           id,
         ]
       );

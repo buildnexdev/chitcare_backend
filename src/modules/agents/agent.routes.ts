@@ -73,25 +73,58 @@ const writeStatusHistory = async (
   );
 };
 
-const mapListRow = (row: RowDataPacket) => ({
-  agentId: Number(row.agent_id),
-  agentCode: row.agent_code,
-  agentName: row.agent_name,
-  agentType: row.agent_type,
-  mobileNumber: row.mobile_number,
-  branchId: row.branch_id ? Number(row.branch_id) : null,
-  branchName: row.branch_name ?? null,
-  branchCode: row.branch_code ?? null,
-  assignedAreas: Number(row.assigned_areas ?? 0),
-  assignedRoutes: Number(row.assigned_routes ?? 0),
-  totalMembers: Number(row.total_members ?? 0),
-  activeChitGroups: Number(row.active_chit_groups ?? 0),
-  collectionAmount: Number(row.collection_amount ?? 0),
-  commission: Number(row.commission_amount ?? 0),
-  kycStatus: row.kyc_status ?? 'Pending',
-  agentStatus: row.agent_status,
-  joiningDate: row.joining_date,
-});
+const META_START = '---AGENT_META---';
+const META_END = '---END_AGENT_META---';
+
+const parseAgentMeta = (remarks: unknown) => {
+  const raw = typeof remarks === 'string' ? remarks : '';
+  const start = raw.indexOf(META_START);
+  const end = raw.indexOf(META_END);
+  if (start < 0 || end < 0 || end <= start) return {} as Record<string, unknown>;
+  try {
+    return JSON.parse(raw.slice(start + META_START.length, end).trim()) as Record<string, unknown>;
+  } catch {
+    return {} as Record<string, unknown>;
+  }
+};
+
+const activityFromMeta = (meta: Record<string, unknown>) => {
+  const flags: string[] = [];
+  if (meta.introducedAsMember) flags.push('M');
+  if (meta.introducedAsAgent) flags.push('A');
+  if (meta.introducedAsGuarantor) flags.push('G');
+  if (meta.introducedAsStaff) flags.push('S');
+  if (!flags.length && meta.introducedAsAll) return 'M, A, G, S';
+  return flags.join(', ') || 'A';
+};
+
+const mapListRow = (row: RowDataPacket) => {
+  const meta = parseAgentMeta(row.remarks);
+  return {
+    agentId: Number(row.agent_id),
+    agentCode: row.agent_code,
+    agentName: row.agent_name,
+    agentType: row.agent_type,
+    mobileNumber: row.mobile_number,
+    fatherHusbandName: row.father_husband_name ?? null,
+    place: row.place_city ?? row.city ?? null,
+    branchId: row.branch_id ? Number(row.branch_id) : null,
+    branchName: row.branch_name ?? null,
+    branchCode: row.branch_code ?? null,
+    assignedAreas: Number(row.assigned_areas ?? 0),
+    assignedRoutes: Number(row.assigned_routes ?? 0),
+    totalMembers: Number(row.total_members ?? 0),
+    activeChitGroups: Number(row.active_chit_groups ?? 0),
+    collectionAmount: Number(row.collection_amount ?? 0),
+    commission: Number(row.commission_amount ?? 0),
+    kycStatus: row.kyc_status ?? 'Pending',
+    agentStatus: row.agent_status,
+    joiningDate: row.joining_date,
+    createdAt: row.created_at ?? null,
+    activity: activityFromMeta(meta),
+    remarks: row.remarks ?? null,
+  };
+};
 
 const upsertChildren = async (
   connection: PoolConnection,
@@ -124,10 +157,6 @@ const upsertChildren = async (
   }
 
   const areaIds = toIdArray(assignment.areaIds);
-  if (areaIds.length === 0) {
-    throw AppError.validation('At least one assigned area is required.');
-  }
-
   const routeIds = toIdArray(assignment.routeIds);
 
   // Validate areas/routes belong to selected branch
@@ -384,10 +413,10 @@ router.get(
 
     if (search) {
       filters.push(
-        `(a.agent_code LIKE ? OR a.agent_name LIKE ? OR a.mobile_number LIKE ? OR a.email LIKE ?)`
+        `(a.agent_code LIKE ? OR a.agent_name LIKE ? OR a.mobile_number LIKE ? OR a.email LIKE ? OR a.father_husband_name LIKE ?)`
       );
       const like = `%${search}%`;
-      params.push(like, like, like, like);
+      params.push(like, like, like, like, like);
     }
     if (agentStatus) {
       filters.push('a.agent_status = ?');
@@ -449,6 +478,7 @@ router.get(
          b.branchName AS branch_name,
          b.branchCode AS branch_code,
          COALESCE(k.kyc_status, 'Pending') AS kyc_status,
+         addr.city AS place_city,
          (SELECT COUNT(*) FROM tblAgentAreaMapping am WHERE am.agent_id = a.agent_id) AS assigned_areas,
          (SELECT COUNT(*) FROM tblAgentRouteMapping rm WHERE rm.agent_id = a.agent_id) AS assigned_routes,
          (SELECT COUNT(*) FROM tblMember m WHERE m.agent_id = a.agent_id) AS total_members,
@@ -472,6 +502,7 @@ router.get(
        LEFT JOIN tblAgentKyc k ON k.agent_id = a.agent_id
        LEFT JOIN tblAgentBranchAssignment ba ON ba.agent_id = a.agent_id AND ba.is_current = 1
        LEFT JOIN tblBranch b ON b.branchID = ba.branch_id
+       LEFT JOIN tblAgentAddress addr ON addr.agent_id = a.agent_id
        WHERE ${where}
        ORDER BY a.updated_at DESC
        LIMIT ? OFFSET ?`,
@@ -502,6 +533,110 @@ router.get(
     }
 
     sendSuccess(response, data);
+  })
+);
+
+router.get(
+  '/:agentId/opening-balances',
+  asyncHandler(async (request, response) => {
+    const agentId = Number(request.params.agentId);
+    if (!Number.isInteger(agentId) || agentId < 1) {
+      throw AppError.invalid('Invalid agentId.');
+    }
+
+    const [agentRows] = await pool.query<RowDataPacket[]>(
+      `SELECT agent_id, agent_name, agent_code FROM tblAgent WHERE agent_id = ? LIMIT 1`,
+      [agentId]
+    );
+    if (!agentRows[0]) {
+      throw AppError.notFound('Agent not found.');
+    }
+
+    const [branchRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         b.branchID AS branch_id,
+         b.branchName AS branch_name,
+         b.branchCode AS branch_code,
+         COALESCE(ob.opening_balance, 0) AS opening_balance,
+         COALESCE(ob.balance_type, 'Cr') AS balance_type,
+         ob.balance_id
+       FROM tblBranch b
+       LEFT JOIN tblAgentOpeningBalance ob
+         ON ob.branch_id = b.branchID AND ob.agent_id = ?
+       WHERE COALESCE(b.isActive, 1) = 1
+       ORDER BY b.branchName ASC`
+      ,
+      [agentId]
+    );
+
+    sendSuccess(response, {
+      agentId,
+      agentName: agentRows[0].agent_name,
+      agentCode: agentRows[0].agent_code,
+      branches: branchRows.map((row) => ({
+        balanceId: row.balance_id ? Number(row.balance_id) : null,
+        branchId: Number(row.branch_id),
+        branchName: row.branch_name,
+        branchCode: row.branch_code,
+        openingBalance: Number(row.opening_balance ?? 0),
+        balanceType: row.balance_type === 'Dr' ? 'Dr' : 'Cr',
+      })),
+    });
+  })
+);
+
+router.put(
+  '/:agentId/opening-balances',
+  asyncHandler(async (request, response) => {
+    const agentId = Number(request.params.agentId);
+    if (!Number.isInteger(agentId) || agentId < 1) {
+      throw AppError.invalid('Invalid agentId.');
+    }
+
+    const [agentRows] = await pool.query<RowDataPacket[]>(
+      `SELECT agent_id FROM tblAgent WHERE agent_id = ? LIMIT 1`,
+      [agentId]
+    );
+    if (!agentRows[0]) {
+      throw AppError.notFound('Agent not found.');
+    }
+
+    const body = request.body as Record<string, unknown>;
+    const rows = Array.isArray(body.balances) ? body.balances : [];
+    if (!rows.length) {
+      throw AppError.validation('At least one branch opening balance is required.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      for (const item of rows) {
+        const row = item as Record<string, unknown>;
+        const branchId = intOrNull(row.branchId);
+        const openingBalance = numOrNull(row.openingBalance) ?? 0;
+        const balanceTypeRaw = emptyToNull(row.balanceType) ?? 'Cr';
+        const balanceType = balanceTypeRaw === 'Dr' ? 'Dr' : 'Cr';
+        if (!branchId) continue;
+
+        await connection.query(
+          `INSERT INTO tblAgentOpeningBalance
+             (agent_id, branch_id, opening_balance, balance_type, created_by)
+           VALUES (?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             opening_balance = VALUES(opening_balance),
+             balance_type = VALUES(balance_type),
+             updated_at = CURRENT_TIMESTAMP`,
+          [agentId, branchId, openingBalance, balanceType, request.user?.userId ?? null]
+        );
+      }
+      await connection.commit();
+      sendSuccess(response, { agentId }, 'Agent opening balances saved');
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
   })
 );
 
@@ -843,13 +978,23 @@ router.post(
         throw AppError.exists('Agent code already exists.');
       }
 
+      const [dupMobile] = await connection.query<RowDataPacket[]>(
+        `SELECT agent_id FROM tblAgent
+         WHERE mobile_number = ? AND agent_status <> 'Deleted'
+         LIMIT 1`,
+        [mobileNumber]
+      );
+      if (dupMobile[0]) {
+        throw AppError.exists('An agent with this mobile number already exists.');
+      }
+
       const agentStatus = emptyToNull(body.agentStatus) ?? 'Active';
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblAgent (
            agent_code, agent_type, agent_name, father_husband_name, gender, date_of_birth,
            marital_status, mobile_number, alternate_mobile, email, profile_photo_file_name,
-           joining_date, agent_status, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           joining_date, agent_status, remarks, created_by
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           agentCode,
           emptyToNull(body.agentType) ?? 'Individual',
@@ -864,6 +1009,7 @@ router.post(
           emptyToNull(body.profilePhotoFileName),
           joiningDate,
           agentStatus,
+          emptyToNull(body.remarks),
           request.user?.userId ?? null,
         ]
       );
@@ -943,6 +1089,7 @@ router.put(
              profile_photo_file_name = ?,
              joining_date = ?,
              agent_status = ?,
+             remarks = ?,
              updated_at = CURRENT_TIMESTAMP
          WHERE agent_id = ?`,
         [
@@ -958,6 +1105,7 @@ router.put(
           emptyToNull(body.profilePhotoFileName),
           joiningDate,
           agentStatus,
+          emptyToNull(body.remarks),
           agentId,
         ]
       );
@@ -973,6 +1121,48 @@ router.put(
       );
       await connection.commit();
       sendSuccess(response, { agentId }, 'Agent updated');
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.patch(
+  '/:agentId/activate',
+  asyncHandler(async (request, response) => {
+    const agentId = Number(request.params.agentId);
+    if (!Number.isInteger(agentId) || agentId < 1) {
+      throw AppError.invalid('Invalid agentId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT agent_id, agent_status FROM tblAgent WHERE agent_id = ? LIMIT 1`,
+      [agentId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Agent not found.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(
+        `UPDATE tblAgent SET agent_status = 'Active', updated_at = CURRENT_TIMESTAMP WHERE agent_id = ?`,
+        [agentId]
+      );
+      await writeStatusHistory(
+        connection,
+        agentId,
+        rows[0].agent_status,
+        'Active',
+        request.user?.userId ?? null,
+        'Agent activated'
+      );
+      await connection.commit();
+      sendSuccess(response, { agentId, agentStatus: 'Active' }, 'Agent activated');
     } catch (error) {
       await connection.rollback();
       throw error;

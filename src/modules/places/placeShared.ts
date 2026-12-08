@@ -140,7 +140,7 @@ export const ensureCity = async (
 
 export const ensurePlaceRoute = async (routeId: number, cityId?: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT route_id, route_name, city_id, district_id, state_id, country_id
+    `SELECT route_id, route_name, city_id, district_id, state_id, country_id, branch_id
      FROM tblPlaceRoute WHERE route_id = ? LIMIT 1`,
     [routeId]
   );
@@ -149,6 +149,42 @@ export const ensurePlaceRoute = async (routeId: number, cityId?: number) => {
   }
   if (cityId && Number(rows[0].city_id) !== cityId) {
     throw AppError.validation('Route does not belong to the selected city.');
+  }
+  return rows[0];
+};
+
+/** First Active country → state → district → city chain for NOT NULL geo columns. */
+export const resolveDefaultGeoChain = async () => {
+  const [cityRows] = await pool.query<RowDataPacket[]>(
+    `SELECT ci.city_id, ci.district_id, ci.state_id, ci.country_id
+     FROM tblPlaceCity ci
+     INNER JOIN tblPlaceDistrict d ON d.district_id = ci.district_id AND d.status = 'Active'
+     INNER JOIN tblPlaceState s ON s.state_id = ci.state_id AND s.status = 'Active'
+     INNER JOIN tblPlaceCountry c ON c.country_id = ci.country_id AND c.status = 'Active'
+     WHERE ci.status = 'Active'
+     ORDER BY c.country_id ASC, s.state_id ASC, d.district_id ASC, ci.city_id ASC
+     LIMIT 1`
+  );
+  if (!cityRows[0]) {
+    throw AppError.validation(
+      'No active country/state/district/city hierarchy found. Create place masters first.'
+    );
+  }
+  return {
+    countryId: Number(cityRows[0].country_id),
+    stateId: Number(cityRows[0].state_id),
+    districtId: Number(cityRows[0].district_id),
+    cityId: Number(cityRows[0].city_id),
+  };
+};
+
+export const ensureBranchExists = async (branchId: number) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT branchID FROM tblBranch WHERE branchID = ? LIMIT 1`,
+    [branchId]
+  );
+  if (!rows[0]) {
+    throw AppError.validation('Branch not found.');
   }
   return rows[0];
 };

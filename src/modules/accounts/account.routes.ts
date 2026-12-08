@@ -68,25 +68,39 @@ const writeStatusHistory = async (
   );
 };
 
-const mapListRow = (row: RowDataPacket) => ({
-  accountId: Number(row.account_id),
-  accountCode: row.account_code,
-  accountName: row.account_name,
-  shortName: row.short_name ?? null,
-  accountGroupId: row.account_group_id ? Number(row.account_group_id) : null,
-  accountGroupName: row.account_group_name ?? null,
-  accountType: row.account_type,
-  accountNature: row.account_nature ?? row.normal_balance ?? 'Debit',
-  branchId: row.branch_id ? Number(row.branch_id) : null,
-  branchName: row.branch_name ?? null,
-  openingBalance: Number(row.opening_balance ?? 0),
-  openingBalanceType: row.opening_balance_type ?? row.account_nature ?? 'Debit',
-  currentBalance: Number(row.current_balance ?? row.opening_balance ?? 0),
-  reconciliationRequired: Boolean(row.reconciliation_required),
-  status: row.status,
-  isSystemAccount: Boolean(row.is_system_account),
-  isBankAccount: isBankGroup(row.account_group_name, row.account_type),
-});
+const mapListRow = (row: RowDataPacket) => {
+  const accessMode = row.access_mode === 'Limited' ? 'Limited' : 'All';
+  return {
+    accountId: Number(row.account_id),
+    accountCode: row.account_code,
+    accountName: row.account_name,
+    shortName: row.short_name ?? null,
+    accountGroupId: row.account_group_id ? Number(row.account_group_id) : null,
+    accountGroupName: row.account_group_name ?? null,
+    accountType: row.account_type,
+    accountNature: row.account_nature ?? row.normal_balance ?? 'Debit',
+    branchId: row.branch_id ? Number(row.branch_id) : null,
+    branchName: row.branch_name ?? null,
+    openingBalance: Number(row.opening_balance ?? 0),
+    openingBalanceType: row.opening_balance_type ?? row.account_nature ?? 'Debit',
+    currentBalance: Number(row.current_balance ?? row.opening_balance ?? 0),
+    reconciliationRequired: Boolean(row.reconciliation_required),
+    status: row.status,
+    isSystemAccount: Boolean(row.is_system_account),
+    isBankAccount: isBankGroup(row.account_group_name, row.account_type),
+    accessMode,
+    accessLabel: accessMode === 'All' ? 'All Branches' : 'Limited Access',
+    taxType: row.tax_type ?? null,
+    billToBillAdjustment: Boolean(row.bill_to_bill_adjustment),
+    billToBillLabel: Boolean(row.bill_to_bill_adjustment) ? 'Applicable' : 'Not Applicable',
+    costCenterAnalysis: Boolean(row.cost_center_analysis ?? row.cost_center_required),
+    costCenterLabel: Boolean(row.cost_center_analysis ?? row.cost_center_required)
+      ? 'Applicable'
+      : 'Not Applicable',
+    phone: row.phone ?? null,
+    personName: row.person_name ?? null,
+  };
+};
 
 const upsertChildren = async (
   connection: PoolConnection,
@@ -95,33 +109,36 @@ const upsertChildren = async (
   group: RowDataPacket,
   accountNature: string
 ) => {
-  const openingBalance = numOrNull(body.openingBalance) ?? 0;
-  const openingBalanceType =
-    emptyToNull(body.openingBalanceType) ?? accountNature;
-  const openingBalanceDate =
-    openingBalance !== 0
-      ? emptyToNull(body.openingBalanceDate) ?? new Date().toISOString().slice(0, 10)
-      : emptyToNull(body.openingBalanceDate);
+  const hasBranchBalances = Array.isArray(body.branchBalances) && body.branchBalances.length > 0;
+  if (!hasBranchBalances) {
+    const openingBalance = numOrNull(body.openingBalance) ?? 0;
+    const openingBalanceType =
+      emptyToNull(body.openingBalanceType) ?? accountNature;
+    const openingBalanceDate =
+      openingBalance !== 0
+        ? emptyToNull(body.openingBalanceDate) ?? new Date().toISOString().slice(0, 10)
+        : emptyToNull(body.openingBalanceDate);
 
-  await connection.query(`DELETE FROM tblAccountOpeningBalance WHERE account_id = ?`, [
-    accountId,
-  ]);
-  await connection.query(
-    `INSERT INTO tblAccountOpeningBalance
-       (account_id, opening_balance, opening_balance_type, opening_balance_date)
-     VALUES (?, ?, ?, ?)`,
-    [accountId, openingBalance, openingBalanceType, openingBalanceDate]
-  );
+    await connection.query(`DELETE FROM tblAccountOpeningBalance WHERE account_id = ?`, [
+      accountId,
+    ]);
+    await connection.query(
+      `INSERT INTO tblAccountOpeningBalance
+         (account_id, opening_balance, opening_balance_type, opening_balance_date)
+       VALUES (?, ?, ?, ?)`,
+      [accountId, openingBalance, openingBalanceType, openingBalanceDate]
+    );
 
-  await connection.query(`DELETE FROM tblAccountBalanceSummary WHERE account_id = ?`, [
-    accountId,
-  ]);
-  await connection.query(
-    `INSERT INTO tblAccountBalanceSummary
-       (account_id, current_balance, balance_type, as_of_date)
-     VALUES (?, ?, ?, CURDATE())`,
-    [accountId, openingBalance, openingBalanceType]
-  );
+    await connection.query(`DELETE FROM tblAccountBalanceSummary WHERE account_id = ?`, [
+      accountId,
+    ]);
+    await connection.query(
+      `INSERT INTO tblAccountBalanceSummary
+         (account_id, current_balance, balance_type, as_of_date)
+       VALUES (?, ?, ?, CURDATE())`,
+      [accountId, openingBalance, openingBalanceType]
+    );
+  }
 
   const tax = (body.tax ?? {}) as Record<string, unknown>;
   const gstApplicable = boolToTiny(tax.gstApplicable, false);
@@ -149,32 +166,108 @@ const upsertChildren = async (
     ]
   );
 
-  const branchIds = toIdArray(body.branchIds);
-  if (branchIds.length === 0) {
-    throw AppError.validation('At least one applicable branch is required.');
+  const accessMode = emptyToNull(body.accessMode) === 'Limited' ? 'Limited' : 'All';
+  const branchBalances = Array.isArray(body.branchBalances)
+    ? (body.branchBalances as Array<Record<string, unknown>>)
+    : [];
+  let branchIds = toIdArray(body.branchIds);
+
+  if (accessMode === 'All' && branchIds.length === 0) {
+    const [allBranches] = await connection.query<RowDataPacket[]>(
+      `SELECT branchID AS branch_id FROM tblBranch WHERE COALESCE(isActive, 1) = 1`
+    );
+    branchIds = allBranches.map((item) => Number(item.branch_id));
   }
+
+  if (accessMode === 'Limited' && branchBalances.length > 0) {
+    branchIds = branchBalances
+      .filter((item) => item.selected === true || item.selected === 1 || item.selected === '1')
+      .map((item) => Number(item.branchId))
+      .filter((id) => Number.isInteger(id) && id > 0);
+  }
+
+  if (branchIds.length === 0) {
+    throw AppError.validation(
+      accessMode === 'Limited'
+        ? 'Select at least one branch for limited access.'
+        : 'At least one applicable branch is required.'
+    );
+  }
+
   const defaultBranchId = intOrNull(body.defaultBranchId) ?? branchIds[0];
   if (!branchIds.includes(defaultBranchId)) {
     throw AppError.validation('Default branch must be one of the applicable branches.');
   }
   const allowBranchTransactions = boolToTiny(body.allowBranchTransactions, true);
   const branchAccountCodes = (body.branchAccountCodes ?? {}) as Record<string, unknown>;
+  const balanceByBranch = new Map<number, { openingBalance: number; balanceType: string }>();
+  for (const item of branchBalances) {
+    const branchId = Number(item.branchId);
+    if (!Number.isInteger(branchId) || branchId < 1) continue;
+    const rawType = emptyToNull(item.balanceType) ?? emptyToNull(item.openingBalanceType) ?? 'Dr';
+    balanceByBranch.set(branchId, {
+      openingBalance: numOrNull(item.openingBalance) ?? 0,
+      balanceType: rawType === 'Cr' || rawType === 'Credit' ? 'Cr' : 'Dr',
+    });
+  }
 
   await connection.query(`DELETE FROM tblAccountBranchMapping WHERE account_id = ?`, [
     accountId,
   ]);
+  let totalOpening = 0;
+  let primaryBalanceType = emptyToNull(body.openingBalanceType) ?? 'Dr';
   for (const branchId of branchIds) {
+    const balance = balanceByBranch.get(branchId) ?? {
+      openingBalance: 0,
+      balanceType: primaryBalanceType === 'Credit' || primaryBalanceType === 'Cr' ? 'Cr' : 'Dr',
+    };
+    totalOpening += balance.openingBalance;
+    if (branchId === defaultBranchId) {
+      primaryBalanceType = balance.balanceType;
+    }
     await connection.query(
       `INSERT INTO tblAccountBranchMapping (
-         account_id, branch_id, branch_account_code, is_default, allow_branch_transactions
-       ) VALUES (?, ?, ?, ?, ?)`,
+         account_id, branch_id, branch_account_code, is_default, allow_branch_transactions,
+         opening_balance, opening_balance_type
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [
         accountId,
         branchId,
         emptyToNull(branchAccountCodes[String(branchId)]),
         branchId === defaultBranchId ? 1 : 0,
         allowBranchTransactions,
+        balance.openingBalance,
+        balance.balanceType,
       ]
+    );
+  }
+
+  const openingFromBranches = branchBalances.length > 0;
+  if (openingFromBranches) {
+    const mappedType =
+      primaryBalanceType === 'Cr' || primaryBalanceType === 'Credit' ? 'Credit' : 'Debit';
+    await connection.query(`DELETE FROM tblAccountOpeningBalance WHERE account_id = ?`, [
+      accountId,
+    ]);
+    await connection.query(
+      `INSERT INTO tblAccountOpeningBalance
+         (account_id, opening_balance, opening_balance_type, opening_balance_date)
+       VALUES (?, ?, ?, ?)`,
+      [
+        accountId,
+        totalOpening,
+        mappedType,
+        emptyToNull(body.openingBalanceDate) ?? new Date().toISOString().slice(0, 10),
+      ]
+    );
+    await connection.query(`DELETE FROM tblAccountBalanceSummary WHERE account_id = ?`, [
+      accountId,
+    ]);
+    await connection.query(
+      `INSERT INTO tblAccountBalanceSummary
+         (account_id, current_balance, balance_type, as_of_date)
+       VALUES (?, ?, ?, CURDATE())`,
+      [accountId, totalOpening, mappedType]
     );
   }
 
@@ -206,31 +299,29 @@ const upsertChildren = async (
         ? lastDigits(bankAccountNumber, 4)
         : (existingBankRows[0]?.bank_account_number_last4 as string | undefined) ?? null;
 
-    if (!bankName || !accountHolderName || !encrypted || !ifscCode) {
-      throw AppError.validation(
-        'Bank name, account holder, bank account number and IFSC are required for bank accounts.'
+    // Bank detail is optional on the Account Creation form; keep when provided.
+    if (bankName && accountHolderName && encrypted && ifscCode) {
+      await connection.query(
+        `INSERT INTO tblAccountBankDetail (
+           account_id, bank_name, bank_branch, account_holder_name, bank_account_number_encrypted,
+           bank_account_number_last4, ifsc_code, bank_account_type, upi_id, opening_bank_balance,
+           bank_reconciliation
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          accountId,
+          bankName,
+          emptyToNull(bank.bankBranch),
+          accountHolderName,
+          encrypted,
+          last4,
+          ifscCode,
+          emptyToNull(bank.bankAccountType) ?? 'Savings',
+          emptyToNull(bank.upiId),
+          numOrNull(bank.openingBankBalance),
+          boolToTiny(bank.bankReconciliation, true),
+        ]
       );
     }
-    await connection.query(
-      `INSERT INTO tblAccountBankDetail (
-         account_id, bank_name, bank_branch, account_holder_name, bank_account_number_encrypted,
-         bank_account_number_last4, ifsc_code, bank_account_type, upi_id, opening_bank_balance,
-         bank_reconciliation
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        accountId,
-        bankName,
-        emptyToNull(bank.bankBranch),
-        accountHolderName,
-        encrypted,
-        last4,
-        ifscCode,
-        emptyToNull(bank.bankAccountType) ?? 'Savings',
-        emptyToNull(bank.upiId),
-        numOrNull(bank.openingBankBalance),
-        boolToTiny(bank.bankReconciliation, true),
-      ]
-    );
   }
 };
 
@@ -344,6 +435,104 @@ router.get(
 );
 
 router.get(
+  '/tree',
+  asyncHandler(async (request, response) => {
+    const branchId = intOrNull(request.query.branchId);
+    if (!branchId) {
+      throw AppError.validation('Branch name is required.');
+    }
+
+    const [groupRows] = await pool.query<RowDataPacket[]>(
+      `SELECT group_id, group_code, group_name, parent_group_id, primary_group, group_nature,
+              display_order, status
+       FROM tblAccountGroup
+       WHERE status = 'Active'
+       ORDER BY COALESCE(display_order, 9999) ASC, group_name ASC`
+    );
+
+    const [accountRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         a.account_id, a.account_code, a.account_name, a.account_group_id, a.status
+       FROM tblAccount a
+       WHERE a.status = 'Active'
+         AND (
+           a.access_mode = 'All'
+           OR a.branch_id = ?
+           OR EXISTS (
+             SELECT 1 FROM tblAccountBranchMapping bm
+             WHERE bm.account_id = a.account_id AND bm.branch_id = ?
+           )
+         )
+       ORDER BY a.account_name ASC`,
+      [branchId, branchId]
+    );
+
+    type TreeNode = {
+      id: string;
+      key: string;
+      label: string;
+      type: 'group' | 'account';
+      groupId?: number;
+      accountId?: number;
+      children: TreeNode[];
+    };
+
+    const groupMap = new Map<number, TreeNode>();
+    for (const row of groupRows) {
+      const groupId = Number(row.group_id);
+      groupMap.set(groupId, {
+        id: `g-${groupId}`,
+        key: `g-${groupId}`,
+        label: row.group_name,
+        type: 'group',
+        groupId,
+        children: [],
+      });
+    }
+
+    const roots: TreeNode[] = [];
+    for (const row of groupRows) {
+      const groupId = Number(row.group_id);
+      const node = groupMap.get(groupId);
+      if (!node) continue;
+      const parentId = row.parent_group_id ? Number(row.parent_group_id) : null;
+      if (parentId && groupMap.has(parentId)) {
+        groupMap.get(parentId)!.children.push(node);
+      } else {
+        roots.push(node);
+      }
+    }
+
+    for (const row of accountRows) {
+      const groupId = row.account_group_id ? Number(row.account_group_id) : null;
+      if (!groupId || !groupMap.has(groupId)) continue;
+      groupMap.get(groupId)!.children.push({
+        id: `a-${row.account_id}`,
+        key: `a-${row.account_id}`,
+        label: row.account_name,
+        type: 'account',
+        accountId: Number(row.account_id),
+        children: [],
+      });
+    }
+
+    const pruneEmptyGroups = (nodes: TreeNode[]): TreeNode[] =>
+      nodes
+        .map((node) => {
+          if (node.type === 'account') return node;
+          const children = pruneEmptyGroups(node.children);
+          return { ...node, children };
+        })
+        .filter((node) => node.type === 'account' || node.children.length > 0);
+
+    sendSuccess(response, {
+      branchId,
+      nodes: pruneEmptyGroups(roots),
+    });
+  })
+);
+
+router.get(
   '/:accountId',
   asyncHandler(async (request, response) => {
     const accountId = Number(request.params.accountId);
@@ -434,6 +623,21 @@ router.get(
       openingBalanceDate: row.opening_balance_date ?? null,
       primaryGroup: row.primary_group ?? null,
       groupNature: row.group_nature ?? null,
+      taxType: row.tax_type ?? null,
+      billToBillAdjustment: Boolean(row.bill_to_bill_adjustment),
+      costCenterAnalysis: Boolean(row.cost_center_analysis ?? row.cost_center_required),
+      personName: row.person_name ?? null,
+      address1: row.address1 ?? null,
+      address2: row.address2 ?? null,
+      address3: row.address3 ?? null,
+      pincode: row.pincode ?? null,
+      phone: row.phone ?? null,
+      email: row.email ?? null,
+      tinNo: row.tin_no ?? null,
+      cstNo: row.cst_no ?? null,
+      mflNo: row.mfl_no ?? null,
+      serviceTaxNo: row.service_tax_no ?? null,
+      panNo: row.pan_no ?? null,
       bank: row.bank_name
         ? {
             bankName: row.bank_name,
@@ -453,7 +657,7 @@ router.get(
       tax: {
         gstApplicable: Boolean(row.gst_applicable),
         gstin: row.gstin ?? null,
-        panNumber: row.pan_number ?? null,
+        panNumber: row.pan_number ?? row.pan_no ?? null,
         tdsApplicable: Boolean(row.tds_applicable),
         tdsSection: row.tds_section ?? null,
         taxRegistrationType: row.tax_registration_type ?? null,
@@ -466,6 +670,9 @@ router.get(
         branchAccountCode: item.branch_account_code,
         isDefault: Boolean(item.is_default),
         allowBranchTransactions: Boolean(item.allow_branch_transactions),
+        openingBalance: Number(item.opening_balance ?? 0),
+        openingBalanceType: item.opening_balance_type === 'Cr' ? 'Cr' : 'Dr',
+        selected: true,
       })),
       statusHistory: statusHistory.map((item) => ({
         historyId: Number(item.history_id),
@@ -522,6 +729,14 @@ router.post(
         throw AppError.exists('Account code already exists.');
       }
 
+      const [nameDup] = await connection.query<RowDataPacket[]>(
+        `SELECT account_id FROM tblAccount WHERE LOWER(account_name) = LOWER(?) LIMIT 1`,
+        [accountName]
+      );
+      if (nameDup[0]) {
+        throw AppError.exists('Account name already exists.');
+      }
+
       const parentAccountId = intOrNull(body.parentAccountId);
       if (parentAccountId) {
         const [parentRows] = await connection.query<RowDataPacket[]>(
@@ -533,13 +748,22 @@ router.post(
         }
       }
 
+      const accessMode = emptyToNull(body.accessMode) === 'Limited' ? 'Limited' : 'All';
+      const billToBill = boolToTiny(body.billToBillAdjustment, false);
+      const costCenterAnalysis = boolToTiny(
+        body.costCenterAnalysis ?? body.costCenterRequired,
+        false
+      );
+
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblAccount (
            account_code, account_name, short_name, account_group_id, parent_account_id,
            account_type, account_nature, description, allow_transactions, allow_direct_posting,
-           reconciliation_required, cost_center_required, branch_applicable, is_system_account,
-           status, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           reconciliation_required, cost_center_required, branch_applicable, access_mode,
+           tax_type, bill_to_bill_adjustment, cost_center_analysis, person_name, address1,
+           address2, address3, pincode, phone, email, tin_no, cst_no, mfl_no, service_tax_no,
+           pan_no, is_system_account, status, created_by
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           accountCode,
           accountName,
@@ -552,8 +776,24 @@ router.post(
           boolToTiny(body.allowTransactions, true),
           boolToTiny(body.allowDirectPosting, true),
           boolToTiny(body.reconciliationRequired, false),
-          boolToTiny(body.costCenterRequired, false),
-          boolToTiny(body.branchApplicable, true),
+          costCenterAnalysis,
+          accessMode === 'All' ? 1 : 1,
+          accessMode,
+          emptyToNull(body.taxType),
+          billToBill,
+          costCenterAnalysis,
+          emptyToNull(body.personName),
+          emptyToNull(body.address1),
+          emptyToNull(body.address2),
+          emptyToNull(body.address3),
+          emptyToNull(body.pincode),
+          emptyToNull(body.phone),
+          emptyToNull(body.email),
+          emptyToNull(body.tinNo),
+          emptyToNull(body.cstNo),
+          emptyToNull(body.mflNo),
+          emptyToNull(body.serviceTaxNo),
+          emptyToNull(body.panNo),
           boolToTiny(body.isSystemAccount, false),
           status,
           request.user?.userId ?? null,
@@ -617,10 +857,18 @@ router.put(
     const accountNature = emptyToNull(body.accountNature) ?? group.normal_balance;
     const status = emptyToNull(body.status) ?? existing.status;
     const accountCode = emptyToNull(body.accountCode) ?? existing.account_code;
-
-    if (Boolean(existing.is_system_account)) {
-      // keep system flag
-    }
+    const accessMode =
+      emptyToNull(body.accessMode) === 'Limited'
+        ? 'Limited'
+        : emptyToNull(body.accessMode) === 'All'
+          ? 'All'
+          : existing.access_mode === 'Limited'
+            ? 'Limited'
+            : 'All';
+    const costCenterAnalysis = boolToTiny(
+      body.costCenterAnalysis ?? body.costCenterRequired,
+      Boolean(existing.cost_center_analysis ?? existing.cost_center_required)
+    );
 
     if (accountCode !== existing.account_code) {
       const [dup] = await pool.query<RowDataPacket[]>(
@@ -632,7 +880,19 @@ router.put(
       }
     }
 
-    const parentAccountId = intOrNull(body.parentAccountId);
+    const [nameDup] = await pool.query<RowDataPacket[]>(
+      `SELECT account_id FROM tblAccount
+       WHERE LOWER(account_name) = LOWER(?) AND account_id <> ? LIMIT 1`,
+      [accountName, accountId]
+    );
+    if (nameDup[0]) {
+      throw AppError.exists('Account name already exists.');
+    }
+
+    const parentAccountId =
+      body.parentAccountId === undefined
+        ? existing.parent_account_id
+        : intOrNull(body.parentAccountId);
     if (parentAccountId === accountId) {
       throw AppError.validation('An account cannot be its own parent.');
     }
@@ -655,6 +915,22 @@ router.put(
              reconciliation_required = ?,
              cost_center_required = ?,
              branch_applicable = ?,
+             access_mode = ?,
+             tax_type = ?,
+             bill_to_bill_adjustment = ?,
+             cost_center_analysis = ?,
+             person_name = ?,
+             address1 = ?,
+             address2 = ?,
+             address3 = ?,
+             pincode = ?,
+             phone = ?,
+             email = ?,
+             tin_no = ?,
+             cst_no = ?,
+             mfl_no = ?,
+             service_tax_no = ?,
+             pan_no = ?,
              is_system_account = ?,
              status = ?,
              updated_at = CURRENT_TIMESTAMP
@@ -662,17 +938,43 @@ router.put(
         [
           accountCode,
           accountName,
-          emptyToNull(body.shortName),
+          body.shortName === undefined ? existing.short_name : emptyToNull(body.shortName),
           accountGroupId,
           parentAccountId,
           accountType,
           accountNature,
-          emptyToNull(body.description),
-          boolToTiny(body.allowTransactions, true),
-          boolToTiny(body.allowDirectPosting, true),
-          boolToTiny(body.reconciliationRequired, false),
-          boolToTiny(body.costCenterRequired, false),
-          boolToTiny(body.branchApplicable, true),
+          body.description === undefined ? existing.description : emptyToNull(body.description),
+          body.allowTransactions === undefined
+            ? boolToTiny(existing.allow_transactions, true)
+            : boolToTiny(body.allowTransactions, true),
+          body.allowDirectPosting === undefined
+            ? boolToTiny(existing.allow_direct_posting, true)
+            : boolToTiny(body.allowDirectPosting, true),
+          body.reconciliationRequired === undefined
+            ? boolToTiny(existing.reconciliation_required, false)
+            : boolToTiny(body.reconciliationRequired, false),
+          costCenterAnalysis,
+          1,
+          accessMode,
+          body.taxType === undefined ? existing.tax_type : emptyToNull(body.taxType),
+          body.billToBillAdjustment === undefined
+            ? boolToTiny(existing.bill_to_bill_adjustment, false)
+            : boolToTiny(body.billToBillAdjustment, false),
+          costCenterAnalysis,
+          body.personName === undefined ? existing.person_name : emptyToNull(body.personName),
+          body.address1 === undefined ? existing.address1 : emptyToNull(body.address1),
+          body.address2 === undefined ? existing.address2 : emptyToNull(body.address2),
+          body.address3 === undefined ? existing.address3 : emptyToNull(body.address3),
+          body.pincode === undefined ? existing.pincode : emptyToNull(body.pincode),
+          body.phone === undefined ? existing.phone : emptyToNull(body.phone),
+          body.email === undefined ? existing.email : emptyToNull(body.email),
+          body.tinNo === undefined ? existing.tin_no : emptyToNull(body.tinNo),
+          body.cstNo === undefined ? existing.cst_no : emptyToNull(body.cstNo),
+          body.mflNo === undefined ? existing.mfl_no : emptyToNull(body.mflNo),
+          body.serviceTaxNo === undefined
+            ? existing.service_tax_no
+            : emptyToNull(body.serviceTaxNo),
+          body.panNo === undefined ? existing.pan_no : emptyToNull(body.panNo),
           Boolean(existing.is_system_account) ? 1 : boolToTiny(body.isSystemAccount, false),
           status,
           accountId,
@@ -734,7 +1036,97 @@ router.patch(
         'Account deactivated'
       );
       await connection.commit();
-      sendSuccess(response, { accountId, status: 'Inactive' }, 'Account deactivated');
+    sendSuccess(response, { accountId, status: 'Inactive' }, 'Account deactivated');
+  } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.patch(
+  '/:accountId/activate',
+  asyncHandler(async (request, response) => {
+    const accountId = Number(request.params.accountId);
+    if (!Number.isInteger(accountId) || accountId < 1) {
+      throw AppError.invalid('Invalid accountId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT account_id, status FROM tblAccount WHERE account_id = ? LIMIT 1`,
+      [accountId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Account not found.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(
+        `UPDATE tblAccount SET status = 'Active', updated_at = CURRENT_TIMESTAMP WHERE account_id = ?`,
+        [accountId]
+      );
+      await writeStatusHistory(
+        connection,
+        accountId,
+        rows[0].status,
+        'Active',
+        request.user?.userId ?? null,
+        'Account activated'
+      );
+      await connection.commit();
+      sendSuccess(response, { accountId, status: 'Active' }, 'Account activated');
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.delete(
+  '/:accountId',
+  asyncHandler(async (request, response) => {
+    const accountId = Number(request.params.accountId);
+    if (!Number.isInteger(accountId) || accountId < 1) {
+      throw AppError.invalid('Invalid accountId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT account_id, is_system_account FROM tblAccount WHERE account_id = ? LIMIT 1`,
+      [accountId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Account not found.');
+    }
+    if (Boolean(rows[0].is_system_account)) {
+      throw AppError.validation('System accounts cannot be deleted.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(`DELETE FROM tblAccountBranchMapping WHERE account_id = ?`, [
+        accountId,
+      ]);
+      await connection.query(`DELETE FROM tblAccountOpeningBalance WHERE account_id = ?`, [
+        accountId,
+      ]);
+      await connection.query(`DELETE FROM tblAccountBalanceSummary WHERE account_id = ?`, [
+        accountId,
+      ]);
+      await connection.query(`DELETE FROM tblAccountTaxDetail WHERE account_id = ?`, [accountId]);
+      await connection.query(`DELETE FROM tblAccountBankDetail WHERE account_id = ?`, [accountId]);
+      await connection.query(`DELETE FROM tblAccountStatusHistory WHERE account_id = ?`, [
+        accountId,
+      ]);
+      await connection.query(`DELETE FROM tblAccount WHERE account_id = ?`, [accountId]);
+      await connection.commit();
+      sendSuccess(response, { accountId }, 'Account deleted');
     } catch (error) {
       await connection.rollback();
       throw error;

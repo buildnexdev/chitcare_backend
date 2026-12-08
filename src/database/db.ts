@@ -1,20 +1,27 @@
-import 'dotenv/config';
+/* AUHOR : Buildnexdev Team
+DATE : 07/12/2026
+DESCRIPTION : This file is used to initialize the database and create the tables.
+*/
+// import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import mysql, { type Pool, type ResultSetHeader, type RowDataPacket } from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
 import { encryptField, lastDigits } from '../shared/fieldEncryption';
 
+/* Database credentials */
 const host = process.env.DB_HOST ?? '127.0.0.1';
 const port = Number(process.env.DB_PORT ?? 3306);
 const user = process.env.DB_USER ?? 'root';
 const password = process.env.DB_PASSWORD ?? 'root';
 const database = process.env.DB_NAME ?? 'chitcare_db';
 
+/* Check if the database port is an integer between 1 and 65535 */
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error('Database port must be an integer between 1 and 65535.');
 }
 
+/* Create a pool of connections to the database */
 export const pool: Pool = mysql.createPool({
   host,
   port,
@@ -28,6 +35,7 @@ export const pool: Pool = mysql.createPool({
   dateStrings: true,
 });
 
+/* Ensure a column exists in a table */
 async function ensureColumn(table: string, column: string, definition: string): Promise<void> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS count
@@ -36,10 +44,38 @@ async function ensureColumn(table: string, column: string, definition: string): 
     [database, table, column]
   );
   if (Number(rows[0]?.count ?? 0) === 0) {
-    await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
+    try {
+      await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
+    } catch (error: unknown) {
+      // Concurrent boot / race: column may already exist
+      if ((error as { code?: string })?.code !== 'ER_DUP_FIELDNAME') {
+        throw error;
+      }
+    }
   }
 }
 
+/* Ensure an index exists on a table */
+async function ensureIndex(table: string, indexName: string, columnsSql: string): Promise<void> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS count
+     FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = ?`,
+    [database, table, indexName]
+  );
+  if (Number(rows[0]?.count ?? 0) === 0) {
+    try {
+      await pool.query(`ALTER TABLE \`${table}\` ADD INDEX \`${indexName}\` ${columnsSql}`);
+    } catch (error: unknown) {
+      const code = (error as { code?: string })?.code;
+      if (code !== 'ER_DUP_KEYNAME' && code !== 'ER_DUP_INDEX') {
+        throw error;
+      }
+    }
+  }
+}
+
+/* Initialize the database */
 export async function initDatabase(): Promise<void> {
   const rootConn = await mysql.createConnection({ host, port, user, password });
   await rootConn.query(
@@ -52,7 +88,7 @@ export async function initDatabase(): Promise<void> {
     await pool.query(fs.readFileSync(schemaFile, 'utf8'));
   }
 
-  // Extend tblUser with personal employee fields (compatible with existing auth columns)
+  /* Extend tblUser with personal employee fields (compatible with existing auth columns) */
   const userColumns: Array<[string, string]> = [
     ['employeeCode', 'VARCHAR(40) NULL'],
     ['employeePhoto', 'VARCHAR(500) NULL'],
@@ -79,13 +115,14 @@ export async function initDatabase(): Promise<void> {
     ['emergencyContactNumber', 'VARCHAR(20) NULL'],
     ['relationship', 'VARCHAR(50) NULL'],
     ['branchID', 'INT NULL'],
+    ['staff_meta', 'TEXT NULL'],
   ];
 
   for (const [column, definition] of userColumns) {
     await ensureColumn('tblUser', column, definition);
   }
 
-  // Related employee detail tables (FK to existing UserId)
+  /* Related employee detail tables (FK to existing UserId) */
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblUserOfficialDetails (
       userOfficialDetailsID INT AUTO_INCREMENT PRIMARY KEY,
@@ -126,6 +163,7 @@ export async function initDatabase(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  /* Create tblUserEducationDetails table */
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblUserEducationDetails (
       userEducationDetailsID INT AUTO_INCREMENT PRIMARY KEY,
@@ -146,6 +184,7 @@ export async function initDatabase(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  /* Create tblUserExperienceDetails table */
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblUserExperienceDetails (
       userExperienceDetailsID INT AUTO_INCREMENT PRIMARY KEY,
@@ -172,6 +211,7 @@ export async function initDatabase(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  /* Create tblUserKycDetails table */
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblUserKycDetails (
       userKycDetailsID INT AUTO_INCREMENT PRIMARY KEY,
@@ -237,6 +277,14 @@ export async function initDatabase(): Promise<void> {
   `);
 
   await ensureColumn('tblBranch', 'isPublish', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER isActive');
+  await ensureColumn(
+    'tblBranch',
+    'branchAddressLine3',
+    'VARCHAR(255) NULL AFTER branchAddressLine2'
+  );
+  await ensureColumn('tblBranch', 'branchDistrict', 'VARCHAR(100) NULL AFTER branchCity');
+  await ensureColumn('tblBranch', 'branchAccount', 'VARCHAR(150) NULL AFTER branchDistrict');
+  await ensureColumn('tblBranch', 'bankAccount', 'VARCHAR(150) NULL AFTER branchAccount');
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblDepartment (
@@ -1065,6 +1113,8 @@ export async function initDatabase(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  await ensureColumn('tblGuarantor', 'remarks', 'TEXT NULL AFTER verification_remarks');
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblGuarantorAddress (
       address_id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -1189,6 +1239,36 @@ export async function initDatabase(): Promise<void> {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSelfChit (
+      self_chit_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      primary_member_id BIGINT NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'Active',
+      remarks TEXT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_self_chit_branch (branch_id),
+      INDEX idx_self_chit_primary (primary_member_id),
+      INDEX idx_self_chit_status (status),
+      INDEX idx_self_chit_created (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSelfChitMember (
+      self_chit_member_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      self_chit_id BIGINT NOT NULL,
+      member_id BIGINT NOT NULL,
+      sort_order INT NOT NULL DEFAULT 0,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_self_chit_member_header (self_chit_id),
+      INDEX idx_self_chit_member_member (member_id),
+      UNIQUE KEY uq_self_chit_member (self_chit_id, member_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS tblAgent (
       agent_id BIGINT AUTO_INCREMENT PRIMARY KEY,
       agent_code VARCHAR(30) NOT NULL,
@@ -1213,6 +1293,8 @@ export async function initDatabase(): Promise<void> {
       INDEX idx_agent_joining (joining_date)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  await ensureColumn('tblAgent', 'remarks', 'TEXT NULL AFTER agent_status');
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblAgentAddress (
@@ -1382,6 +1464,22 @@ export async function initDatabase(): Promise<void> {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblAgentOpeningBalance (
+      balance_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      agent_id BIGINT NOT NULL,
+      branch_id BIGINT NOT NULL,
+      opening_balance DECIMAL(14,2) NOT NULL DEFAULT 0,
+      balance_type VARCHAR(10) NOT NULL DEFAULT 'Cr',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      UNIQUE KEY uq_agent_branch_opening (agent_id, branch_id),
+      INDEX idx_agent_opening_agent (agent_id),
+      INDEX idx_agent_opening_branch (branch_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS tblAccountGroup (
       group_id BIGINT AUTO_INCREMENT PRIMARY KEY,
       group_code VARCHAR(30) NOT NULL,
@@ -1431,6 +1529,22 @@ export async function initDatabase(): Promise<void> {
   await ensureColumn('tblAccount', 'branch_applicable', 'TINYINT(1) NOT NULL DEFAULT 1 AFTER cost_center_required');
   await ensureColumn('tblAccount', 'is_system_account', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER branch_applicable');
   await ensureColumn('tblAccount', 'created_by', 'BIGINT NULL AFTER status');
+  await ensureColumn('tblAccount', 'access_mode', "VARCHAR(20) NOT NULL DEFAULT 'All' AFTER branch_applicable");
+  await ensureColumn('tblAccount', 'tax_type', 'VARCHAR(50) NULL AFTER access_mode');
+  await ensureColumn('tblAccount', 'bill_to_bill_adjustment', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER tax_type');
+  await ensureColumn('tblAccount', 'cost_center_analysis', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER bill_to_bill_adjustment');
+  await ensureColumn('tblAccount', 'person_name', 'VARCHAR(150) NULL AFTER cost_center_analysis');
+  await ensureColumn('tblAccount', 'address1', 'VARCHAR(255) NULL AFTER person_name');
+  await ensureColumn('tblAccount', 'address2', 'VARCHAR(255) NULL AFTER address1');
+  await ensureColumn('tblAccount', 'address3', 'VARCHAR(255) NULL AFTER address2');
+  await ensureColumn('tblAccount', 'pincode', 'VARCHAR(20) NULL AFTER address3');
+  await ensureColumn('tblAccount', 'phone', 'VARCHAR(30) NULL AFTER pincode');
+  await ensureColumn('tblAccount', 'email', 'VARCHAR(150) NULL AFTER phone');
+  await ensureColumn('tblAccount', 'tin_no', 'VARCHAR(50) NULL AFTER email');
+  await ensureColumn('tblAccount', 'cst_no', 'VARCHAR(50) NULL AFTER tin_no');
+  await ensureColumn('tblAccount', 'mfl_no', 'VARCHAR(50) NULL AFTER cst_no');
+  await ensureColumn('tblAccount', 'service_tax_no', 'VARCHAR(50) NULL AFTER mfl_no');
+  await ensureColumn('tblAccount', 'pan_no', 'VARCHAR(20) NULL AFTER service_tax_no');
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblAccountOpeningBalance (
@@ -1489,6 +1603,8 @@ export async function initDatabase(): Promise<void> {
       branch_account_code VARCHAR(30) NULL,
       is_default TINYINT(1) NOT NULL DEFAULT 0,
       allow_branch_transactions TINYINT(1) NOT NULL DEFAULT 1,
+      opening_balance DECIMAL(14,2) NOT NULL DEFAULT 0,
+      opening_balance_type VARCHAR(10) NOT NULL DEFAULT 'Dr',
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       UNIQUE KEY uq_account_branch (account_id, branch_id),
@@ -1496,6 +1612,17 @@ export async function initDatabase(): Promise<void> {
       INDEX idx_account_branch_map_branch (branch_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  await ensureColumn(
+    'tblAccountBranchMapping',
+    'opening_balance',
+    'DECIMAL(14,2) NOT NULL DEFAULT 0 AFTER allow_branch_transactions'
+  );
+  await ensureColumn(
+    'tblAccountBranchMapping',
+    'opening_balance_type',
+    "VARCHAR(10) NOT NULL DEFAULT 'Dr' AFTER opening_balance"
+  );
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblAccountBalanceSummary (
@@ -1598,6 +1725,7 @@ export async function initDatabase(): Promise<void> {
   for (const [column, definition] of costCenterColumns) {
     await ensureColumn('tblCostCenter', column, definition);
   }
+  await ensureColumn('tblCostCenter', 'cost_category_id', 'BIGINT NULL AFTER default_account_id');
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblCostCenterStatusHistory (
@@ -1732,6 +1860,12 @@ export async function initDatabase(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  await ensureColumn(
+    'tblStandardNarration',
+    'ledger_account_id',
+    'BIGINT NULL AFTER description'
+  );
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblStandardNarrationVoucherType (
       mapping_id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -1823,6 +1957,14 @@ export async function initDatabase(): Promise<void> {
       INDEX idx_transaction_type_approval (require_approval)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  await ensureColumn('tblTransactionType', 'series_type', 'VARCHAR(20) NULL AFTER short_name');
+  await ensureColumn('tblTransactionType', 'vat_type', 'VARCHAR(20) NULL AFTER series_type');
+  await ensureColumn(
+    'tblTransactionType',
+    'voucher_series',
+    'VARCHAR(100) NULL AFTER vat_type'
+  );
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblTransactionTypeBranch (
@@ -2140,6 +2282,42 @@ export async function initDatabase(): Promise<void> {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblStaffTRBookEntry (
+      entry_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      book_series VARCHAR(50) NOT NULL,
+      book_no INT NOT NULL,
+      from_no INT NOT NULL,
+      to_no INT NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      UNIQUE KEY uq_staff_tr_book_series_no (book_series, book_no),
+      INDEX idx_staff_tr_book_series (book_series),
+      INDEX idx_staff_tr_book_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblStaffTRBookIssue (
+      issue_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      entry_id BIGINT NOT NULL,
+      book_series VARCHAR(50) NOT NULL,
+      book_no INT NOT NULL,
+      allotted_date DATE NOT NULL,
+      allotted_to_user_id BIGINT NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      UNIQUE KEY uq_staff_tr_book_issue_entry (entry_id),
+      INDEX idx_staff_tr_book_issue_series (book_series),
+      INDEX idx_staff_tr_book_issue_allotted_to (allotted_to_user_id),
+      INDEX idx_staff_tr_book_issue_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS tblCourt (
       court_id BIGINT AUTO_INCREMENT PRIMARY KEY,
       court_code VARCHAR(30) NOT NULL,
@@ -2171,6 +2349,15 @@ export async function initDatabase(): Promise<void> {
       city_id BIGINT NULL,
       city_name VARCHAR(100) NULL,
       address TEXT NULL,
+      address1 VARCHAR(255) NULL,
+      address2 VARCHAR(255) NULL,
+      address3 VARCHAR(255) NULL,
+      phone_off1 VARCHAR(30) NULL,
+      phone_off2 VARCHAR(30) NULL,
+      phone_res1 VARCHAR(30) NULL,
+      phone_res2 VARCHAR(30) NULL,
+      mobile VARCHAR(30) NULL,
+      email VARCHAR(150) NULL,
       status VARCHAR(20) NOT NULL DEFAULT 'Active',
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -2182,6 +2369,33 @@ export async function initDatabase(): Promise<void> {
       INDEX idx_advocate_city (city_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  const advocateColumns: Array<[string, string]> = [
+    ['address1', 'VARCHAR(255) NULL AFTER address'],
+    ['address2', 'VARCHAR(255) NULL AFTER address1'],
+    ['address3', 'VARCHAR(255) NULL AFTER address2'],
+    ['phone_off1', 'VARCHAR(30) NULL AFTER address3'],
+    ['phone_off2', 'VARCHAR(30) NULL AFTER phone_off1'],
+    ['phone_res1', 'VARCHAR(30) NULL AFTER phone_off2'],
+    ['phone_res2', 'VARCHAR(30) NULL AFTER phone_res1'],
+    ['mobile', 'VARCHAR(30) NULL AFTER phone_res2'],
+    ['email', 'VARCHAR(150) NULL AFTER mobile'],
+  ];
+  for (const [column, definition] of advocateColumns) {
+    await ensureColumn('tblAdvocate', column, definition);
+  }
+  // One-time copy: legacy address → address1 when address1 is empty
+  try {
+    await pool.query(
+      `UPDATE tblAdvocate
+       SET address1 = address
+       WHERE (address1 IS NULL OR TRIM(address1) = '')
+         AND address IS NOT NULL
+         AND TRIM(address) <> ''`
+    );
+  } catch {
+    // ignore if address column missing on unexpected schema
+  }
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblSuitCause (
@@ -2282,6 +2496,7 @@ export async function initDatabase(): Promise<void> {
       state_id BIGINT NOT NULL,
       district_id BIGINT NOT NULL,
       city_id BIGINT NOT NULL,
+      branch_id BIGINT NULL,
       description TEXT NULL,
       status ENUM('Active', 'Inactive') NOT NULL DEFAULT 'Active',
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -2292,6 +2507,7 @@ export async function initDatabase(): Promise<void> {
       INDEX idx_place_route_state (state_id),
       INDEX idx_place_route_district (district_id),
       INDEX idx_place_route_city (city_id),
+      INDEX idx_place_route_branch (branch_id),
       INDEX idx_place_route_name (route_name),
       INDEX idx_place_route_status (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
@@ -2307,6 +2523,7 @@ export async function initDatabase(): Promise<void> {
       district_id BIGINT NOT NULL,
       city_id BIGINT NOT NULL,
       route_id BIGINT NULL,
+      branch_id BIGINT NULL,
       pincode VARCHAR(10) NULL,
       description TEXT NULL,
       status ENUM('Active', 'Inactive') NOT NULL DEFAULT 'Active',
@@ -2319,8 +2536,31 @@ export async function initDatabase(): Promise<void> {
       INDEX idx_place_area_district (district_id),
       INDEX idx_place_area_city (city_id),
       INDEX idx_place_area_route (route_id),
+      INDEX idx_place_area_branch (branch_id),
       INDEX idx_place_area_name (area_name),
       INDEX idx_place_area_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await ensureColumn('tblPlaceRoute', 'branch_id', 'BIGINT NULL AFTER city_id');
+  await ensureColumn('tblPlaceArea', 'branch_id', 'BIGINT NULL AFTER route_id');
+  await ensureIndex('tblPlaceRoute', 'idx_place_route_branch', '(branch_id)');
+  await ensureIndex('tblPlaceArea', 'idx_place_area_branch', '(branch_id)');
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblPlaceBank (
+      bank_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      bank_name VARCHAR(150) NOT NULL,
+      bank_code VARCHAR(50) NOT NULL,
+      account_number VARCHAR(50) NULL,
+      place_name VARCHAR(150) NULL,
+      status ENUM('Active', 'Inactive') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      UNIQUE KEY uq_place_bank_code (bank_code),
+      INDEX idx_place_bank_name (bank_name),
+      INDEX idx_place_bank_status (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
@@ -2485,6 +2725,39 @@ export async function initDatabase(): Promise<void> {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblMonthlyAccountsPosting (
+      posting_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id INT NOT NULL,
+      month TINYINT NOT NULL,
+      year SMALLINT NOT NULL,
+      posting_type ENUM('Auction', 'PettyCash') NOT NULL,
+      status ENUM('Posted', 'Failed') NOT NULL DEFAULT 'Posted',
+      posted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_monthly_posting_branch (branch_id),
+      INDEX idx_monthly_posting_period (year, month),
+      INDEX idx_monthly_posting_type (posting_type)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblReportFooter (
+      footer_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      column1 VARCHAR(150) NULL,
+      column2 VARCHAR(150) NULL,
+      column3 VARCHAR(150) NULL,
+      column4 VARCHAR(150) NULL,
+      column5 VARCHAR(150) NULL,
+      column6 VARCHAR(150) NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_report_footer_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS tblFooterConfiguration (
       footer_config_id BIGINT AUTO_INCREMENT PRIMARY KEY,
       configuration_name VARCHAR(150) NOT NULL,
@@ -2508,31 +2781,188 @@ export async function initDatabase(): Promise<void> {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblScreenFooterConfig (
+      screen_footer_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      module_key VARCHAR(80) NOT NULL,
+      module_name VARCHAR(150) NOT NULL,
+      sub_module VARCHAR(150) NOT NULL,
+      screen_key VARCHAR(120) NOT NULL,
+      screen_name VARCHAR(180) NOT NULL,
+      footer_text VARCHAR(500) NOT NULL DEFAULT '',
+      selected TINYINT(1) NOT NULL DEFAULT 1,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      UNIQUE KEY uq_screen_footer (module_key, sub_module, screen_key),
+      INDEX idx_screen_footer_module (module_key),
+      INDEX idx_screen_footer_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblWrongPosting (
+      wrong_posting_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      posted_date DATE NOT NULL,
+      credit_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      debit_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      voucher_ref VARCHAR(80) NULL,
+      remarks TEXT NULL,
+      status ENUM('Open', 'Corrected', 'Cancelled') NOT NULL DEFAULT 'Open',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_wrong_post_branch (branch_id),
+      INDEX idx_wrong_post_date (posted_date),
+      INDEX idx_wrong_post_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblDatabaseBackup (
+      backup_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      backup_name VARCHAR(180) NOT NULL,
+      file_name VARCHAR(255) NULL,
+      file_path VARCHAR(500) NULL,
+      file_size BIGINT NOT NULL DEFAULT 0,
+      note TEXT NULL,
+      status VARCHAR(40) NOT NULL DEFAULT 'Completed',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_db_backup_created (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS tblReceipt (
       receipt_id BIGINT AUTO_INCREMENT PRIMARY KEY,
       receipt_number VARCHAR(40) NOT NULL,
       receipt_date DATE NOT NULL,
+      receipt_type VARCHAR(20) NULL DEFAULT 'Member',
       subscriber_name VARCHAR(150) NOT NULL,
       subscriber_code VARCHAR(40) NULL,
       chit_group_name VARCHAR(150) NULL,
       ticket_number VARCHAR(40) NULL,
       payment_mode VARCHAR(40) NULL,
+      mode VARCHAR(60) NULL,
       transaction_reference VARCHAR(80) NULL,
       receipt_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
       branch_id BIGINT NULL,
+      collection_at_branch_id BIGINT NULL,
+      collection_agent_id BIGINT NULL,
+      debit_account_id BIGINT NULL,
+      debit_to_label VARCHAR(150) NULL,
+      receipt_series VARCHAR(40) NULL,
+      receipt_no VARCHAR(40) NULL,
+      tr_no VARCHAR(80) NULL,
+      tr_date DATE NULL,
+      group_id BIGINT NULL,
+      group_member_id BIGINT NULL,
+      charges DECIMAL(14,2) NULL DEFAULT 0,
+      discount DECIMAL(14,2) NULL DEFAULT 0,
+      future_amount DECIMAL(14,2) NULL DEFAULT 0,
+      incentive DECIMAL(14,2) NULL DEFAULT 0,
+      total_charges DECIMAL(14,2) NULL DEFAULT 0,
+      subscription_amount DECIMAL(14,2) NULL DEFAULT 0,
+      reason VARCHAR(255) NULL,
+      adjusted_from VARCHAR(120) NULL,
+      adjusted_to VARCHAR(120) NULL,
+      installment_from INT NULL,
+      installment_to INT NULL,
+      bank_charges DECIMAL(14,2) NULL DEFAULT 0,
+      penalty DECIMAL(14,2) NULL DEFAULT 0,
+      inc_charge DECIMAL(14,2) NULL DEFAULT 0,
+      verif_charge DECIMAL(14,2) NULL DEFAULT 0,
+      enrollment_fee DECIMAL(14,2) NULL DEFAULT 0,
+      other_charges DECIMAL(14,2) NULL DEFAULT 0,
+      cheque_number VARCHAR(60) NULL,
+      cheque_date DATE NULL,
+      cheque_bank VARCHAR(120) NULL,
+      cheque_place VARCHAR(120) NULL,
+      cheque_amount DECIMAL(14,2) NULL,
+      cheque_non_local TINYINT(1) NULL DEFAULT 0,
+      same_cheque TINYINT(1) NULL DEFAULT 0,
+      less_at_cr DECIMAL(14,2) NULL DEFAULT 0,
+      net_due DECIMAL(14,2) NULL DEFAULT 0,
       status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       UNIQUE KEY uq_receipt_number (receipt_number),
       INDEX idx_receipt_date (receipt_date),
-      INDEX idx_receipt_status (status)
+      INDEX idx_receipt_status (status),
+      INDEX idx_receipt_type (receipt_type),
+      INDEX idx_receipt_branch (branch_id),
+      INDEX idx_receipt_group (group_id),
+      INDEX idx_receipt_group_member (group_member_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await ensureColumn('tblReceipt', 'receipt_type', "VARCHAR(20) NULL DEFAULT 'Member' AFTER receipt_date");
+  await ensureColumn('tblReceipt', 'mode', 'VARCHAR(60) NULL AFTER payment_mode');
+  await ensureColumn('tblReceipt', 'collection_at_branch_id', 'BIGINT NULL AFTER branch_id');
+  await ensureColumn('tblReceipt', 'collection_agent_id', 'BIGINT NULL AFTER collection_at_branch_id');
+  await ensureColumn('tblReceipt', 'debit_account_id', 'BIGINT NULL AFTER collection_agent_id');
+  await ensureColumn('tblReceipt', 'debit_to_label', 'VARCHAR(150) NULL AFTER debit_account_id');
+  await ensureColumn('tblReceipt', 'receipt_series', 'VARCHAR(40) NULL AFTER debit_to_label');
+  await ensureColumn('tblReceipt', 'receipt_no', 'VARCHAR(40) NULL AFTER receipt_series');
+  await ensureColumn('tblReceipt', 'tr_no', 'VARCHAR(80) NULL AFTER receipt_no');
+  await ensureColumn('tblReceipt', 'tr_date', 'DATE NULL AFTER tr_no');
+  await ensureColumn('tblReceipt', 'group_id', 'BIGINT NULL AFTER tr_date');
+  await ensureColumn('tblReceipt', 'group_member_id', 'BIGINT NULL AFTER group_id');
+  await ensureColumn('tblReceipt', 'charges', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER receipt_amount');
+  await ensureColumn('tblReceipt', 'discount', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER charges');
+  await ensureColumn('tblReceipt', 'future_amount', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER discount');
+  await ensureColumn('tblReceipt', 'incentive', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER future_amount');
+  await ensureColumn('tblReceipt', 'total_charges', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER incentive');
+  await ensureColumn('tblReceipt', 'subscription_amount', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER total_charges');
+  await ensureColumn('tblReceipt', 'reason', 'VARCHAR(255) NULL AFTER subscription_amount');
+  await ensureColumn('tblReceipt', 'adjusted_from', 'VARCHAR(120) NULL AFTER reason');
+  await ensureColumn('tblReceipt', 'adjusted_to', 'VARCHAR(120) NULL AFTER adjusted_from');
+  await ensureColumn('tblReceipt', 'installment_from', 'INT NULL AFTER adjusted_to');
+  await ensureColumn('tblReceipt', 'installment_to', 'INT NULL AFTER installment_from');
+  await ensureColumn('tblReceipt', 'bank_charges', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER installment_to');
+  await ensureColumn('tblReceipt', 'penalty', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER bank_charges');
+  await ensureColumn('tblReceipt', 'inc_charge', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER penalty');
+  await ensureColumn('tblReceipt', 'verif_charge', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER inc_charge');
+  await ensureColumn('tblReceipt', 'enrollment_fee', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER verif_charge');
+  await ensureColumn('tblReceipt', 'other_charges', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER enrollment_fee');
+  await ensureColumn('tblReceipt', 'cheque_number', 'VARCHAR(60) NULL AFTER other_charges');
+  await ensureColumn('tblReceipt', 'cheque_date', 'DATE NULL AFTER cheque_number');
+  await ensureColumn('tblReceipt', 'cheque_bank', 'VARCHAR(120) NULL AFTER cheque_date');
+  await ensureColumn('tblReceipt', 'cheque_place', 'VARCHAR(120) NULL AFTER cheque_bank');
+  await ensureColumn('tblReceipt', 'cheque_amount', 'DECIMAL(14,2) NULL AFTER cheque_place');
+  await ensureColumn('tblReceipt', 'cheque_non_local', 'TINYINT(1) NULL DEFAULT 0 AFTER cheque_amount');
+  await ensureColumn('tblReceipt', 'same_cheque', 'TINYINT(1) NULL DEFAULT 0 AFTER cheque_non_local');
+  await ensureColumn('tblReceipt', 'less_at_cr', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER same_cheque');
+  await ensureColumn('tblReceipt', 'net_due', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER less_at_cr');
+  await ensureIndex('tblReceipt', 'idx_receipt_type', '(receipt_type)');
+  await ensureIndex('tblReceipt', 'idx_receipt_branch', '(branch_id)');
+  await ensureIndex('tblReceipt', 'idx_receipt_group', '(group_id)');
+  await ensureIndex('tblReceipt', 'idx_receipt_group_member', '(group_member_id)');
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblReceiptSelfChitLine (
+      line_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      receipt_id BIGINT NOT NULL,
+      group_id BIGINT NULL,
+      group_member_id BIGINT NULL,
+      group_name VARCHAR(150) NULL,
+      chit_no VARCHAR(40) NULL,
+      outstanding DECIMAL(14,2) NOT NULL DEFAULT 0,
+      adj_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      bank_charges DECIMAL(14,2) NOT NULL DEFAULT 0,
+      penalty DECIMAL(14,2) NOT NULL DEFAULT 0,
+      adj_months VARCHAR(80) NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_receipt_self_chit_line_receipt (receipt_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblReceiptCancellation (
       cancellation_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-      receipt_id BIGINT NOT NULL,
+      receipt_id BIGINT NULL,
       receipt_number VARCHAR(40) NOT NULL,
       cancellation_date DATE NOT NULL,
       cancellation_reason VARCHAR(80) NOT NULL,
@@ -2547,6 +2977,1137 @@ export async function initDatabase(): Promise<void> {
       INDEX idx_receipt_cancel_receipt (receipt_id),
       INDEX idx_receipt_cancel_approval (approval_status),
       INDEX idx_receipt_cancel_status (cancellation_status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+  await ensureColumn('tblReceiptCancellation', 'branch_id', 'BIGINT NULL AFTER receipt_id');
+  await ensureColumn(
+    'tblReceiptCancellation',
+    'subscriber_name',
+    'VARCHAR(150) NULL AFTER receipt_number'
+  );
+  await ensureColumn(
+    'tblReceiptCancellation',
+    'group_code',
+    'VARCHAR(80) NULL AFTER subscriber_name'
+  );
+  await ensureColumn('tblReceiptCancellation', 'ticket_number', 'VARCHAR(40) NULL AFTER group_code');
+  await ensureColumn('tblReceiptCancellation', 'mode', 'VARCHAR(40) NULL AFTER ticket_number');
+  await ensureColumn('tblReceiptCancellation', 'receipt_series', 'VARCHAR(40) NULL AFTER mode');
+  await ensureColumn(
+    'tblReceiptCancellation',
+    'receipt_amount',
+    'DECIMAL(14,2) NOT NULL DEFAULT 0 AFTER receipt_series'
+  );
+  await ensureColumn(
+    'tblReceiptCancellation',
+    'receipt_date',
+    'DATE NULL AFTER cancellation_date'
+  );
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSubscriptionRefund (
+      refund_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NOT NULL,
+      group_member_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      subscriber_name VARCHAR(180) NULL,
+      refund_date DATE NOT NULL,
+      make_payment TINYINT(1) NOT NULL DEFAULT 1,
+      authorized_by VARCHAR(120) NULL,
+      reasons TEXT NULL,
+      enrollment_date DATE NULL,
+      paid_up_to VARCHAR(80) NULL,
+      subscription_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      charges DECIMAL(14,2) NOT NULL DEFAULT 0,
+      net_payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_sub_refund_branch (branch_id),
+      INDEX idx_sub_refund_group (group_id),
+      INDEX idx_sub_refund_group_member (group_member_id),
+      INDEX idx_sub_refund_status (status),
+      INDEX idx_sub_refund_date (refund_date)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSubRefPayment (
+      payment_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      refund_id BIGINT NULL,
+      group_id BIGINT NULL,
+      group_member_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      subscriber_name VARCHAR(180) NULL,
+      payment_series VARCHAR(40) NOT NULL DEFAULT 'SREF',
+      payment_no INT NOT NULL DEFAULT 1,
+      payment_date DATE NOT NULL,
+      account_id BIGINT NULL,
+      account_name VARCHAR(180) NULL,
+      narration TEXT NULL,
+      amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      cheque_number VARCHAR(60) NULL,
+      cheque_date DATE NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_subref_pay_branch (branch_id),
+      INDEX idx_subref_pay_refund (refund_id),
+      INDEX idx_subref_pay_group (group_id),
+      INDEX idx_subref_pay_date (payment_date),
+      INDEX idx_subref_pay_status (status),
+      UNIQUE KEY uq_subref_pay_series_no (branch_id, payment_series, payment_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblBidOfferLetter (
+      bid_offer_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NOT NULL,
+      group_member_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      subscriber_name VARCHAR(180) NULL,
+      received_date DATE NOT NULL,
+      bid_offer_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      auctions_from INT NOT NULL DEFAULT 1,
+      auctions_to INT NOT NULL DEFAULT 1,
+      participant_presence ENUM('Prized Bidder', 'Proxy') NOT NULL DEFAULT 'Prized Bidder',
+      participant_name VARCHAR(180) NULL,
+      remarks TEXT NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_bid_offer_branch (branch_id),
+      INDEX idx_bid_offer_group (group_id),
+      INDEX idx_bid_offer_member (group_member_id),
+      INDEX idx_bid_offer_status (status),
+      INDEX idx_bid_offer_date (received_date)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblAuctionEntry (
+      auction_entry_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NOT NULL,
+      group_member_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      bidder_name VARCHAR(180) NULL,
+      auction_no INT NOT NULL DEFAULT 1,
+      installment_no INT NULL,
+      auction_date DATE NOT NULL,
+      chit_value DECIMAL(14,2) NOT NULL DEFAULT 0,
+      due_date DATE NOT NULL,
+      bid_loss DECIMAL(14,2) NOT NULL DEFAULT 0,
+      next_auction_date DATE NULL,
+      bid_payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      bid_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      company_commission DECIMAL(14,2) NOT NULL DEFAULT 0,
+      list_order INT NULL,
+      dividend_payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      participant_type VARCHAR(20) NULL,
+      subscription_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      minutes_filing_date DATE NULL,
+      dividend DECIMAL(14,2) NOT NULL DEFAULT 0,
+      net_payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      prized_subscriber_name VARCHAR(180) NULL,
+      prized_subscriber_address TEXT NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_auction_entry_branch (branch_id),
+      INDEX idx_auction_entry_group (group_id),
+      INDEX idx_auction_entry_member (group_member_id),
+      INDEX idx_auction_entry_status (status),
+      INDEX idx_auction_entry_auction_date (auction_date),
+      INDEX idx_auction_entry_group_no (group_id, auction_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await ensureColumn('tblReceipt', 'cheque_status', "VARCHAR(40) NULL AFTER same_cheque");
+  await ensureColumn('tblReceipt', 'cheque_status_date', 'DATE NULL AFTER cheque_status');
+  await ensureColumn('tblReceipt', 'cheque_bank_charges', 'DECIMAL(14,2) NULL DEFAULT 0 AFTER cheque_status_date');
+  await ensureColumn('tblReceipt', 'cheque_prev_status', 'VARCHAR(40) NULL AFTER cheque_bank_charges');
+  await ensureColumn('tblReceipt', 'cheque_deposited_date', 'DATE NULL AFTER cheque_prev_status');
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblBidPayment (
+      payment_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NULL,
+      group_member_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      paid_to VARCHAR(180) NULL,
+      payment_series VARCHAR(40) NOT NULL DEFAULT 'BPY',
+      payment_no INT NOT NULL DEFAULT 1,
+      payment_date DATE NOT NULL,
+      account_id BIGINT NULL,
+      account_name VARCHAR(180) NULL,
+      narration TEXT NULL,
+      amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      cheque_number VARCHAR(60) NULL,
+      cheque_date DATE NULL,
+      auction_entry_id BIGINT NULL,
+      adj_to VARCHAR(120) NULL,
+      chit_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      company_commission DECIMAL(14,2) NOT NULL DEFAULT 0,
+      bid_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      bid_payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      bp_adj DECIMAL(14,2) NOT NULL DEFAULT 0,
+      bid_adv_adj DECIMAL(14,2) NOT NULL DEFAULT 0,
+      paid_amt DECIMAL(14,2) NOT NULL DEFAULT 0,
+      net_payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      current_installment VARCHAR(80) NULL,
+      defaults_count INT NULL DEFAULT 0,
+      paid_up_to VARCHAR(80) NULL,
+      auction_on DATE NULL,
+      inst_month_year VARCHAR(40) NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_bid_pay_branch (branch_id),
+      INDEX idx_bid_pay_group (group_id),
+      INDEX idx_bid_pay_date (payment_date),
+      INDEX idx_bid_pay_status (status),
+      UNIQUE KEY uq_bid_pay_series_no (branch_id, payment_series, payment_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblMemberRemoval (
+      removal_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NOT NULL,
+      group_member_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      subscriber_name VARCHAR(180) NULL,
+      removal_date DATE NOT NULL,
+      make_payment TINYINT(1) NOT NULL DEFAULT 0,
+      authorized_by VARCHAR(120) NULL,
+      reasons TEXT NULL,
+      enrollment_date DATE NULL,
+      paid_up_to VARCHAR(80) NULL,
+      subscription_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      charges DECIMAL(14,2) NOT NULL DEFAULT 0,
+      boc DECIMAL(14,2) NOT NULL DEFAULT 0,
+      fortified DECIMAL(14,2) NOT NULL DEFAULT 0,
+      net_payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      ucpl VARCHAR(80) NULL,
+      mrcl VARCHAR(80) NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_member_removal_branch (branch_id),
+      INDEX idx_member_removal_group (group_id),
+      INDEX idx_member_removal_date (removal_date),
+      INDEX idx_member_removal_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblMemberTransfer (
+      transfer_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NOT NULL,
+      group_member_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      transfer_date DATE NOT NULL,
+      transferor_name VARCHAR(180) NULL,
+      transferee_name VARCHAR(180) NULL,
+      transferee_member_id BIGINT NULL,
+      business_agent VARCHAR(180) NULL,
+      collection_agent VARCHAR(180) NULL,
+      authorized_by VARCHAR(120) NULL,
+      reasons TEXT NULL,
+      address_corr ENUM('Home', 'Office') NULL DEFAULT 'Home',
+      enrollment_date DATE NULL,
+      transferor_address TEXT NULL,
+      transferee_address TEXT NULL,
+      nominee_name VARCHAR(180) NULL,
+      nominee_relation VARCHAR(80) NULL,
+      nominee_age INT NULL,
+      fill_subscriber_address TINYINT(1) NOT NULL DEFAULT 0,
+      nominee_door_no VARCHAR(60) NULL,
+      nominee_street VARCHAR(120) NULL,
+      nominee_address VARCHAR(255) NULL,
+      nominee_phone VARCHAR(40) NULL,
+      nominee_city VARCHAR(80) NULL,
+      nominee_district VARCHAR(80) NULL,
+      nominee_state VARCHAR(80) NULL,
+      nominee_country VARCHAR(80) NULL,
+      nominee_pincode VARCHAR(20) NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_member_transfer_branch (branch_id),
+      INDEX idx_member_transfer_group (group_id),
+      INDEX idx_member_transfer_date (transfer_date),
+      INDEX idx_member_transfer_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblRemovalPayment (
+      payment_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      removal_id BIGINT NULL,
+      group_id BIGINT NULL,
+      group_member_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      cancel_member VARCHAR(180) NULL,
+      payment_series VARCHAR(40) NOT NULL DEFAULT 'CMP',
+      payment_no INT NOT NULL DEFAULT 1,
+      payment_date DATE NOT NULL,
+      account_id BIGINT NULL,
+      account_name VARCHAR(180) NULL,
+      boc DECIMAL(14,2) NOT NULL DEFAULT 0,
+      incl_charges DECIMAL(14,2) NOT NULL DEFAULT 0,
+      forfeited DECIMAL(14,2) NOT NULL DEFAULT 0,
+      amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      narration TEXT NULL,
+      cheque_number VARCHAR(60) NULL,
+      cheque_date DATE NULL,
+      subscription_paid DECIMAL(14,2) NOT NULL DEFAULT 0,
+      stamps_other DECIMAL(14,2) NOT NULL DEFAULT 0,
+      receipt_adjustment DECIMAL(14,2) NOT NULL DEFAULT 0,
+      paid_amt DECIMAL(14,2) NOT NULL DEFAULT 0,
+      net_payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      enrollment_date DATE NULL,
+      cancelled_on DATE NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_removal_pay_branch (branch_id),
+      INDEX idx_removal_pay_group (group_id),
+      INDEX idx_removal_pay_date (payment_date),
+      INDEX idx_removal_pay_status (status),
+      UNIQUE KEY uq_removal_pay_series_no (branch_id, payment_series, payment_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblBadDebitDeclaration (
+      declaration_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NOT NULL,
+      group_member_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      subscriber_name VARCHAR(180) NULL,
+      declare_date DATE NOT NULL,
+      make_payment TINYINT(1) NOT NULL DEFAULT 0,
+      authorized_by VARCHAR(120) NULL,
+      reasons TEXT NULL,
+      enrollment_date DATE NULL,
+      paid_up_to VARCHAR(80) NULL,
+      subscription_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      charges DECIMAL(14,2) NOT NULL DEFAULT 0,
+      boc DECIMAL(14,2) NOT NULL DEFAULT 0,
+      fortified DECIMAL(14,2) NOT NULL DEFAULT 0,
+      net_payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      ucpl VARCHAR(80) NULL,
+      mrcl VARCHAR(80) NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_bad_debit_branch (branch_id),
+      INDEX idx_bad_debit_group (group_id),
+      INDEX idx_bad_debit_date (declare_date),
+      INDEX idx_bad_debit_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblBidAdvance (
+      advance_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NULL,
+      group_member_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      paid_to VARCHAR(180) NULL,
+      payment_series VARCHAR(40) NOT NULL DEFAULT 'BPA',
+      payment_no INT NOT NULL DEFAULT 1,
+      payment_date DATE NOT NULL,
+      account_id BIGINT NULL,
+      account_name VARCHAR(180) NULL,
+      narration TEXT NULL,
+      amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      advance_type ENUM('Loan', 'BidAdvance') NOT NULL DEFAULT 'BidAdvance',
+      interest DECIMAL(8,2) NOT NULL DEFAULT 0,
+      cheque_number VARCHAR(60) NULL,
+      cheque_date DATE NULL,
+      adj_to VARCHAR(120) NULL,
+      chit_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      company_commission DECIMAL(14,2) NOT NULL DEFAULT 0,
+      advance_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      less_adj_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      total_paid DECIMAL(14,2) NOT NULL DEFAULT 0,
+      current_installment VARCHAR(80) NULL,
+      defaults_count DECIMAL(14,2) NULL DEFAULT 0,
+      paid_up_to VARCHAR(80) NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_bid_adv_branch (branch_id),
+      INDEX idx_bid_adv_group (group_id),
+      INDEX idx_bid_adv_date (payment_date),
+      INDEX idx_bid_adv_status (status),
+      UNIQUE KEY uq_bid_adv_series_no (branch_id, payment_series, payment_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblCreditBalanceReturn (
+      return_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NULL,
+      group_member_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      paid_to VARCHAR(180) NULL,
+      payment_series VARCHAR(40) NOT NULL DEFAULT 'CBR',
+      payment_no INT NOT NULL DEFAULT 1,
+      payment_date DATE NOT NULL,
+      account_id BIGINT NULL,
+      account_name VARCHAR(180) NULL,
+      narration TEXT NULL,
+      amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      cheque_number VARCHAR(60) NULL,
+      cheque_date DATE NULL,
+      adj_to VARCHAR(120) NULL,
+      payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      paid DECIMAL(14,2) NOT NULL DEFAULT 0,
+      net_payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_cbr_branch (branch_id),
+      INDEX idx_cbr_group (group_id),
+      INDEX idx_cbr_date (payment_date),
+      INDEX idx_cbr_status (status),
+      UNIQUE KEY uq_cbr_series_no (branch_id, payment_series, payment_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblReallotment (
+      reallotment_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NOT NULL,
+      group_member_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      subscriber_name VARCHAR(180) NULL,
+      reallotment_date DATE NOT NULL,
+      authorized_by VARCHAR(120) NULL,
+      remarks TEXT NULL,
+      enrollment_date DATE NULL,
+      removed_date DATE NULL,
+      running_installment VARCHAR(80) NULL,
+      sub_payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      paid_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      balance_payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      prev_other_charges DECIMAL(14,2) NOT NULL DEFAULT 0,
+      net_payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      removal_id BIGINT NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_reallot_branch (branch_id),
+      INDEX idx_reallot_group (group_id),
+      INDEX idx_reallot_date (reallotment_date),
+      INDEX idx_reallot_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblPenalty (
+      penalty_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NULL,
+      group_member_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      member_name VARCHAR(180) NULL,
+      transaction_date DATE NOT NULL,
+      payment_series VARCHAR(40) NOT NULL DEFAULT 'PNLT',
+      payment_no INT NOT NULL DEFAULT 1,
+      notice_type VARCHAR(80) NULL,
+      notice_date DATE NULL,
+      bank_charge DECIMAL(14,2) NOT NULL DEFAULT 0,
+      prl_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      others_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      ucpl_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      mrcl_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      total_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      previous_charges DECIMAL(14,2) NOT NULL DEFAULT 0,
+      member_address TEXT NULL,
+      enrollment_date DATE NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_penalty_branch (branch_id),
+      INDEX idx_penalty_group (group_id),
+      INDEX idx_penalty_date (transaction_date),
+      INDEX idx_penalty_status (status),
+      UNIQUE KEY uq_penalty_series_no (branch_id, payment_series, payment_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSuretyFormIssue (
+      issue_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      prized_subscriber VARCHAR(180) NULL,
+      issue_date DATE NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_surety_issue_branch (branch_id),
+      INDEX idx_surety_issue_group (group_id),
+      INDEX idx_surety_issue_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSuretyFormIssueGuarantor (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      issue_id BIGINT NOT NULL,
+      guarantor_id BIGINT NULL,
+      guarantor_name VARCHAR(180) NOT NULL,
+      verified_date DATE NULL,
+      sort_order INT NOT NULL DEFAULT 0,
+      INDEX idx_surety_issue_g_issue (issue_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSuretyFormSubmission (
+      submission_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      prized_subscriber VARCHAR(180) NULL,
+      issue_date DATE NULL,
+      submission_date DATE NULL,
+      approval_date DATE NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_surety_sub_branch (branch_id),
+      INDEX idx_surety_sub_group (group_id),
+      INDEX idx_surety_sub_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSuretyFormSubmissionGuarantor (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      submission_id BIGINT NOT NULL,
+      guarantor_id BIGINT NULL,
+      guarantor_name VARCHAR(180) NOT NULL,
+      verified_date DATE NULL,
+      sort_order INT NOT NULL DEFAULT 0,
+      INDEX idx_surety_sub_g_sub (submission_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSuretyFormApproval (
+      approval_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      prized_subscriber VARCHAR(180) NULL,
+      issue_date DATE NULL,
+      submission_date DATE NULL,
+      approval_date DATE NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_surety_appr_branch (branch_id),
+      INDEX idx_surety_appr_group (group_id),
+      INDEX idx_surety_appr_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSuretyFormApprovalGuarantor (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      approval_id BIGINT NOT NULL,
+      guarantor_id BIGINT NULL,
+      guarantor_name VARCHAR(180) NOT NULL,
+      verified_date DATE NULL,
+      sort_order INT NOT NULL DEFAULT 0,
+      INDEX idx_surety_appr_g_appr (approval_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblChitPledge (
+      pledge_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      group_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      subscriber_name VARCHAR(180) NULL,
+      pledge_date DATE NOT NULL,
+      pledge_type VARCHAR(40) NOT NULL DEFAULT 'Chit',
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_chit_pledge_branch (branch_id),
+      INDEX idx_chit_pledge_group (group_id),
+      INDEX idx_chit_pledge_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblChitPledgeLine (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      pledge_id BIGINT NOT NULL,
+      pledge_date DATE NULL,
+      holder_name VARCHAR(180) NOT NULL,
+      holder_group_id BIGINT NULL,
+      holder_ticket VARCHAR(40) NULL,
+      detail VARCHAR(180) NULL,
+      pledge_value DECIMAL(14,2) NOT NULL DEFAULT 0,
+      pledge_type VARCHAR(40) NOT NULL DEFAULT 'Chit',
+      sort_order INT NOT NULL DEFAULT 0,
+      INDEX idx_chit_pledge_line_pledge (pledge_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblAgentCommissionBill (
+      bill_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      agent_id BIGINT NULL,
+      agent_name VARCHAR(180) NULL,
+      agent_pan VARCHAR(40) NULL,
+      include_staff TINYINT(1) NOT NULL DEFAULT 0,
+      billing_date DATE NOT NULL,
+      voucher_series VARCHAR(40) NOT NULL DEFAULT 'AGCOM',
+      voucher_no INT NOT NULL DEFAULT 1,
+      business_from DATE NULL,
+      business_to DATE NULL,
+      tds_percent DECIMAL(8,2) NOT NULL DEFAULT 0,
+      total_bill_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      tds_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      final_bill_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      status ENUM('Active', 'Cancelled', 'Pending') NOT NULL DEFAULT 'Pending',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_agcom_bill_branch (branch_id),
+      INDEX idx_agcom_bill_agent (agent_id),
+      INDEX idx_agcom_bill_date (billing_date),
+      INDEX idx_agcom_bill_status (status),
+      UNIQUE KEY uq_agcom_bill_series_no (branch_id, voucher_series, voucher_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblAgentCommissionBillLine (
+      line_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      bill_id BIGINT NOT NULL,
+      selected TINYINT(1) NOT NULL DEFAULT 1,
+      group_id BIGINT NULL,
+      group_code VARCHAR(80) NULL,
+      ticket_number VARCHAR(40) NULL,
+      member_name VARCHAR(180) NULL,
+      receipt_date DATE NULL,
+      receipt_series VARCHAR(40) NULL,
+      receipt_no VARCHAR(40) NULL,
+      mode VARCHAR(40) NULL,
+      chit_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      part_no VARCHAR(40) NULL,
+      amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      tds_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      INDEX idx_agcom_bill_line_bill (bill_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblAgentCommissionPayment (
+      payment_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      payment_series VARCHAR(40) NOT NULL DEFAULT 'ACP',
+      payment_no INT NOT NULL DEFAULT 1,
+      bill_id BIGINT NULL,
+      bill_series VARCHAR(40) NULL,
+      bill_no INT NULL,
+      agent_id BIGINT NULL,
+      agent_name VARCHAR(180) NULL,
+      payment_date DATE NOT NULL,
+      account_id BIGINT NULL,
+      account_name VARCHAR(180) NULL,
+      narration TEXT NULL,
+      tds_deduction DECIMAL(14,2) NOT NULL DEFAULT 0,
+      receipt_adj DECIMAL(14,2) NOT NULL DEFAULT 0,
+      amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      cheque_number VARCHAR(60) NULL,
+      cheque_date DATE NULL,
+      bill_date DATE NULL,
+      bill_gross_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_agcom_pay_branch (branch_id),
+      INDEX idx_agcom_pay_agent (agent_id),
+      INDEX idx_agcom_pay_date (payment_date),
+      INDEX idx_agcom_pay_status (status),
+      UNIQUE KEY uq_agcom_pay_series_no (branch_id, payment_series, payment_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblAgentAdvancePayment (
+      payment_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      payment_series VARCHAR(40) NOT NULL DEFAULT 'ACA',
+      payment_no INT NOT NULL DEFAULT 1,
+      agent_id BIGINT NULL,
+      agent_name VARCHAR(180) NULL,
+      payment_date DATE NOT NULL,
+      account_id BIGINT NULL,
+      account_name VARCHAR(180) NULL,
+      narration TEXT NULL,
+      tds_deduction DECIMAL(14,2) NOT NULL DEFAULT 0,
+      receipt_adj DECIMAL(14,2) NOT NULL DEFAULT 0,
+      amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      cheque_number VARCHAR(60) NULL,
+      cheque_date DATE NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_agadv_pay_branch (branch_id),
+      INDEX idx_agadv_pay_agent (agent_id),
+      INDEX idx_agadv_pay_date (payment_date),
+      INDEX idx_agadv_pay_status (status),
+      UNIQUE KEY uq_agadv_pay_series_no (branch_id, payment_series, payment_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblAccountVoucher (
+      voucher_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      voucher_type ENUM(
+        'CashReceipt',
+        'CashPayment',
+        'PettyCashReceipt',
+        'PettyCashPayment',
+        'BankDeposit',
+        'BankPayment',
+        'Journal'
+      ) NOT NULL,
+      branch_id BIGINT NOT NULL,
+      header_account_id BIGINT NULL,
+      header_account_name VARCHAR(180) NULL,
+      voucher_date DATE NOT NULL,
+      voucher_series VARCHAR(40) NOT NULL,
+      voucher_no INT NOT NULL DEFAULT 1,
+      current_balance_label VARCHAR(40) NULL,
+      grand_total DECIMAL(14,2) NOT NULL DEFAULT 0,
+      header_narration TEXT NULL,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_by BIGINT NULL,
+      modified_by BIGINT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_acct_vch_branch (branch_id),
+      INDEX idx_acct_vch_type (voucher_type),
+      INDEX idx_acct_vch_date (voucher_date),
+      INDEX idx_acct_vch_status (status),
+      UNIQUE KEY uq_acct_vch_series_no (branch_id, voucher_type, voucher_series, voucher_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblAccountVoucherLine (
+      line_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      voucher_id BIGINT NOT NULL,
+      account_id BIGINT NULL,
+      account_name VARCHAR(180) NULL,
+      narration TEXT NULL,
+      amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      cheque_number VARCHAR(60) NULL,
+      cheque_date DATE NULL,
+      cheque_bank VARCHAR(120) NULL,
+      cheque_place VARCHAR(120) NULL,
+      sort_order INT NOT NULL DEFAULT 0,
+      INDEX idx_acct_vch_line_voucher (voucher_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await ensureColumn(
+    'tblAccountVoucherLine',
+    'debit_amount',
+    'DECIMAL(14,2) NOT NULL DEFAULT 0 AFTER amount'
+  );
+  await ensureColumn(
+    'tblAccountVoucherLine',
+    'credit_amount',
+    'DECIMAL(14,2) NOT NULL DEFAULT 0 AFTER debit_amount'
+  );
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSuitFileExpense (
+      expense_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      suit_file_id BIGINT NULL,
+      suit_file_no VARCHAR(40) NULL,
+      payment_series VARCHAR(40) NOT NULL DEFAULT 'SFE',
+      payment_no INT NOT NULL DEFAULT 1,
+      expense_date DATE NOT NULL,
+      vakalat_fee DECIMAL(14,2) NOT NULL DEFAULT 0,
+      court_fee DECIMAL(14,2) NOT NULL DEFAULT 0,
+      petition_fee DECIMAL(14,2) NOT NULL DEFAULT 0,
+      process_fee DECIMAL(14,2) NOT NULL DEFAULT 0,
+      typing_charges DECIMAL(14,2) NOT NULL DEFAULT 0,
+      advocate_fee DECIMAL(14,2) NOT NULL DEFAULT 0,
+      misc_expenses DECIMAL(14,2) NOT NULL DEFAULT 0,
+      advertisement_fee DECIMAL(14,2) NOT NULL DEFAULT 0,
+      beta DECIMAL(14,2) NOT NULL DEFAULT 0,
+      total_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      subscriber_name VARCHAR(150) NULL,
+      chit_reference VARCHAR(120) NULL,
+      member_address TEXT NULL,
+      sf_date DATE NULL,
+      sf_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_sfe_branch (branch_id),
+      INDEX idx_sfe_suit_file (suit_file_id),
+      INDEX idx_sfe_date (expense_date),
+      INDEX idx_sfe_status (status),
+      UNIQUE KEY uq_sfe_series_no (branch_id, payment_series, payment_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSuitFileEpDeclaration (
+      ep_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      suit_file_id BIGINT NULL,
+      suit_file_no VARCHAR(40) NULL,
+      ep_no VARCHAR(40) NOT NULL,
+      ep_date DATE NOT NULL,
+      decree_amt DECIMAL(14,2) NOT NULL DEFAULT 0,
+      decree_cost DECIMAL(14,2) NOT NULL DEFAULT 0,
+      interest_amt DECIMAL(14,2) NOT NULL DEFAULT 0,
+      total_amt DECIMAL(14,2) NOT NULL DEFAULT 0,
+      less_payment DECIMAL(14,2) NOT NULL DEFAULT 0,
+      less_interest DECIMAL(14,2) NOT NULL DEFAULT 0,
+      balance DECIMAL(14,2) NOT NULL DEFAULT 0,
+      court_fee DECIMAL(14,2) NOT NULL DEFAULT 0,
+      advocate_fee DECIMAL(14,2) NOT NULL DEFAULT 0,
+      typing_charges DECIMAL(14,2) NOT NULL DEFAULT 0,
+      stamps_misc DECIMAL(14,2) NOT NULL DEFAULT 0,
+      ep_cost DECIMAL(14,2) NOT NULL DEFAULT 0,
+      total_ep_claim DECIMAL(14,2) NOT NULL DEFAULT 0,
+      subscriber_name VARCHAR(150) NULL,
+      member_address TEXT NULL,
+      chit_reference VARCHAR(120) NULL,
+      sf_date DATE NULL,
+      sf_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      ep_filed_count INT NOT NULL DEFAULT 0,
+      decree_date DATE NULL,
+      decree_amount_info VARCHAR(255) NULL,
+      total_interest DECIMAL(14,2) NOT NULL DEFAULT 0,
+      no_of_days INT NOT NULL DEFAULT 0,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_sfed_branch (branch_id),
+      INDEX idx_sfed_suit_file (suit_file_id),
+      INDEX idx_sfed_ep_date (ep_date),
+      INDEX idx_sfed_ep_no (ep_no),
+      INDEX idx_sfed_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSuitFileEpAttachment (
+      attachment_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      suit_file_id BIGINT NULL,
+      suit_file_no VARCHAR(40) NULL,
+      ep_no VARCHAR(40) NOT NULL,
+      ep_attach_date DATE NOT NULL,
+      attach_type VARCHAR(80) NOT NULL,
+      jdrs_json TEXT NULL,
+      subscriber_name VARCHAR(150) NULL,
+      member_address TEXT NULL,
+      chit_reference VARCHAR(120) NULL,
+      sf_date DATE NULL,
+      sf_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      ep_date DATE NULL,
+      ep_claim_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_sfea_branch (branch_id),
+      INDEX idx_sfea_suit_file (suit_file_id),
+      INDEX idx_sfea_ep_no (ep_no),
+      INDEX idx_sfea_attach_date (ep_attach_date),
+      INDEX idx_sfea_attach_type (attach_type),
+      INDEX idx_sfea_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSuitFileSettlement (
+      settlement_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      suit_file_id BIGINT NULL,
+      suit_file_no VARCHAR(40) NULL,
+      settle_date DATE NOT NULL,
+      settle_type VARCHAR(40) NOT NULL DEFAULT 'Normal',
+      settle_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      authorized_by VARCHAR(120) NULL,
+      remarks TEXT NULL,
+      subscriber_name VARCHAR(150) NULL,
+      member_address TEXT NULL,
+      chit_reference VARCHAR(120) NULL,
+      sf_date DATE NULL,
+      sf_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      decree_date DATE NULL,
+      decree_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      int_as_on_decree DECIMAL(14,2) NOT NULL DEFAULT 0,
+      interest_as_on_ep DECIMAL(14,2) NOT NULL DEFAULT 0,
+      total_interest DECIMAL(14,2) NOT NULL DEFAULT 0,
+      no_of_days INT NOT NULL DEFAULT 0,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_sfs_branch (branch_id),
+      INDEX idx_sfs_suit_file (suit_file_id),
+      INDEX idx_sfs_settle_date (settle_date),
+      INDEX idx_sfs_settle_type (settle_type),
+      INDEX idx_sfs_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSuitFileEpClosing (
+      closing_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      suit_file_id BIGINT NULL,
+      suit_file_no VARCHAR(40) NULL,
+      ep_no VARCHAR(40) NOT NULL,
+      closing_date DATE NOT NULL,
+      sub_seq_filing_date DATE NULL,
+      remarks TEXT NULL,
+      subscriber_name VARCHAR(150) NULL,
+      member_address TEXT NULL,
+      chit_reference VARCHAR(120) NULL,
+      sf_date DATE NULL,
+      sf_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      ep_date DATE NULL,
+      ep_claim_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      paid_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      balance DECIMAL(14,2) NOT NULL DEFAULT 0,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_sfec_branch (branch_id),
+      INDEX idx_sfec_suit_file (suit_file_id),
+      INDEX idx_sfec_ep_no (ep_no),
+      INDEX idx_sfec_closing_date (closing_date),
+      INDEX idx_sfec_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSuitFileReceipt (
+      receipt_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      collection_branch_id BIGINT NULL,
+      group_id BIGINT NULL,
+      ticket_number VARCHAR(30) NULL,
+      group_member_id BIGINT NULL,
+      mode VARCHAR(40) NOT NULL DEFAULT 'Cash',
+      tr_no VARCHAR(60) NULL,
+      tr_date DATE NULL,
+      subscriber_name VARCHAR(150) NULL,
+      receipt_date DATE NOT NULL,
+      receipt_series VARCHAR(40) NULL,
+      receipt_no VARCHAR(40) NULL,
+      debit_to VARCHAR(200) NULL,
+      adjusted_from VARCHAR(120) NULL,
+      receipt_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      on_account DECIMAL(14,2) NOT NULL DEFAULT 0,
+      total_charges DECIMAL(14,2) NOT NULL DEFAULT 0,
+      reasons TEXT NULL,
+      cheque_number VARCHAR(60) NULL,
+      cheque_date DATE NULL,
+      cheque_bank VARCHAR(120) NULL,
+      cheque_place VARCHAR(120) NULL,
+      non_local TINYINT NOT NULL DEFAULT 0,
+      same_cheque TINYINT NOT NULL DEFAULT 0,
+      payable DECIMAL(14,2) NOT NULL DEFAULT 0,
+      paid DECIMAL(14,2) NOT NULL DEFAULT 0,
+      paid_upto VARCHAR(40) NULL,
+      lp_date DATE NULL,
+      late_at_cr DECIMAL(14,2) NOT NULL DEFAULT 0,
+      net_due DECIMAL(14,2) NOT NULL DEFAULT 0,
+      penalty DECIMAL(14,2) NOT NULL DEFAULT 0,
+      dfd DECIMAL(14,2) NOT NULL DEFAULT 0,
+      charge1_type VARCHAR(80) NULL,
+      charge1_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      charge2_type VARCHAR(80) NULL,
+      charge2_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_sfr_branch (branch_id),
+      INDEX idx_sfr_group (group_id),
+      INDEX idx_sfr_receipt_date (receipt_date),
+      INDEX idx_sfr_mode (mode),
+      INDEX idx_sfr_status (status),
+      UNIQUE KEY uq_sfr_series_no (branch_id, receipt_series, receipt_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblPosUploadLog (
+      upload_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NULL,
+      agent_id BIGINT NULL,
+      file_name VARCHAR(255) NOT NULL,
+      file_path VARCHAR(500) NULL,
+      status VARCHAR(40) NOT NULL DEFAULT 'Uploaded',
+      message TEXT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_pos_branch (branch_id),
+      INDEX idx_pos_agent (agent_id),
+      INDEX idx_pos_created (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblCourtDairy (
+      dairy_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      suit_file_id BIGINT NULL,
+      suit_file_no VARCHAR(40) NULL,
+      payment_series VARCHAR(40) NOT NULL DEFAULT 'SFT',
+      payment_no INT NOT NULL DEFAULT 1,
+      entry_date DATE NOT NULL,
+      case_status VARCHAR(80) NULL,
+      remarks TEXT NULL,
+      case_stage TEXT NULL,
+      next_hearing_date DATE NULL,
+      subscriber_name VARCHAR(150) NULL,
+      chit_reference VARCHAR(120) NULL,
+      member_address TEXT NULL,
+      sf_date DATE NULL,
+      sf_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_cd_branch (branch_id),
+      INDEX idx_cd_suit_file (suit_file_id),
+      INDEX idx_cd_entry_date (entry_date),
+      INDEX idx_cd_status (status),
+      UNIQUE KEY uq_cd_series_no (branch_id, payment_series, payment_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblSuitFileDecree (
+      decree_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      suit_file_id BIGINT NULL,
+      suit_file_no VARCHAR(40) NULL,
+      principal_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      decree_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      interest_before DECIMAL(14,2) NOT NULL DEFAULT 0,
+      interest_after DECIMAL(14,2) NOT NULL DEFAULT 0,
+      decree_date DATE NULL,
+      court_fee DECIMAL(14,2) NOT NULL DEFAULT 0,
+      advocate_fee DECIMAL(14,2) NOT NULL DEFAULT 0,
+      process_fee DECIMAL(14,2) NOT NULL DEFAULT 0,
+      typing_charges DECIMAL(14,2) NOT NULL DEFAULT 0,
+      stamps_misc DECIMAL(14,2) NOT NULL DEFAULT 0,
+      advertisement DECIMAL(14,2) NOT NULL DEFAULT 0,
+      decree_cost DECIMAL(14,2) NOT NULL DEFAULT 0,
+      interest_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      claim_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      no_of_days INT NOT NULL DEFAULT 0,
+      subscriber_name VARCHAR(150) NULL,
+      member_address TEXT NULL,
+      chit_reference VARCHAR(120) NULL,
+      sf_date DATE NULL,
+      sf_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_sfd_branch (branch_id),
+      INDEX idx_sfd_suit_file (suit_file_id),
+      INDEX idx_sfd_decree_date (decree_date),
+      INDEX idx_sfd_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblIssuedCheque (
+      issued_cheque_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      branch_id BIGINT NOT NULL,
+      bank_account_id BIGINT NULL,
+      bank_account_name VARCHAR(180) NULL,
+      bank_name VARCHAR(150) NULL,
+      place_name VARCHAR(120) NULL,
+      subscriber_name VARCHAR(180) NULL,
+      group_id BIGINT NULL,
+      ticket_number VARCHAR(40) NULL,
+      cheque_number VARCHAR(60) NOT NULL,
+      cheque_date DATE NULL,
+      amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      cheque_status VARCHAR(40) NOT NULL DEFAULT 'To be deposited',
+      status_date DATE NULL,
+      prev_status VARCHAR(40) NULL,
+      remarks TEXT NULL,
+      record_status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      created_by BIGINT NULL,
+      INDEX idx_issued_chq_branch (branch_id),
+      INDEX idx_issued_chq_number (cheque_number),
+      INDEX idx_issued_chq_status (cheque_status),
+      INDEX idx_issued_chq_bank (bank_account_id),
+      INDEX idx_issued_chq_date (cheque_date),
+      UNIQUE KEY uq_issued_chq_branch_number (branch_id, cheque_number)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
@@ -2739,6 +4300,8 @@ export async function initDatabase(): Promise<void> {
       suit_file_date DATE NULL,
       principal_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
       legal_cost_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      inc_charges DECIMAL(14,2) NOT NULL DEFAULT 0,
+      miscellaneous DECIMAL(14,2) NOT NULL DEFAULT 0,
       claim_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
       due_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
       paid_up_to DATE NULL,
@@ -2747,6 +4310,7 @@ export async function initDatabase(): Promise<void> {
       less_at_credit DECIMAL(14,2) NOT NULL DEFAULT 0,
       previous_due DECIMAL(14,2) NOT NULL DEFAULT 0,
       interest_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+      legal_notice_date DATE NULL,
       case_status VARCHAR(30) NOT NULL DEFAULT 'Draft',
       document_suit_agreement VARCHAR(255) NULL,
       document_payment_statement VARCHAR(255) NULL,
@@ -2767,6 +4331,22 @@ export async function initDatabase(): Promise<void> {
       INDEX idx_sf_status (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  await ensureColumn(
+    'tblSuitFile',
+    'inc_charges',
+    'DECIMAL(14,2) NOT NULL DEFAULT 0 AFTER legal_cost_amount'
+  );
+  await ensureColumn(
+    'tblSuitFile',
+    'miscellaneous',
+    'DECIMAL(14,2) NOT NULL DEFAULT 0 AFTER inc_charges'
+  );
+  await ensureColumn(
+    'tblSuitFile',
+    'legal_notice_date',
+    'DATE NULL AFTER interest_amount'
+  );
 
   const [placeCountryCountRows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS count FROM tblPlaceCountry`
@@ -4104,6 +5684,18 @@ export async function initDatabase(): Promise<void> {
     }
 
     console.log('[db] Seeded sample TR books TRB001-TRB002');
+  }
+
+  const [staffTrBookEntryCountRows] = await pool.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS count FROM tblStaffTRBookEntry`
+  );
+  if (Number(staffTrBookEntryCountRows[0]?.count ?? 0) === 0) {
+    await pool.query(
+      `INSERT INTO tblStaffTRBookEntry (book_series, book_no, from_no, to_no, status)
+       VALUES (?, ?, ?, ?, 'Active')`,
+      ['tr1', 1, 1, 101]
+    );
+    console.log('[db] Seeded sample staff TR book entry tr1 / 1');
   }
 
   const [courtCountRows] = await pool.query<RowDataPacket[]>(

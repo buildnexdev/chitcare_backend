@@ -60,23 +60,38 @@ const assertAdvocateNameUnique = async (advocateName: string, excludeId?: number
   }
 };
 
-const mapAdvocate = (row: RowDataPacket) => ({
-  advocateId: Number(row.advocate_id),
-  advocateCode: row.advocate_code,
-  advocateName: row.advocate_name,
-  advocateShort: row.advocate_short,
-  branchId: Number(row.branch_id),
-  branchName: row.branch_name ?? null,
-  branchCode: row.branch_code ?? null,
-  appointmentDate: row.appointment_date ?? null,
-  cityId: row.city_id ? Number(row.city_id) : null,
-  cityName: row.city_display_name ?? row.city_name ?? null,
-  address: row.address ?? null,
-  status: row.status,
-  createdAt: row.created_at ?? null,
-  updatedAt: row.updated_at ?? null,
-  createdBy: row.created_by ? Number(row.created_by) : null,
-});
+const mapAdvocate = (row: RowDataPacket) => {
+  const address1 = row.address1 ?? null;
+  const address =
+    row.address ??
+    ([address1, row.address2, row.address3].filter(Boolean).join(', ') || null);
+  return {
+    advocateId: Number(row.advocate_id),
+    advocateCode: row.advocate_code,
+    advocateName: row.advocate_name,
+    advocateShort: row.advocate_short,
+    branchId: Number(row.branch_id),
+    branchName: row.branch_name ?? null,
+    branchCode: row.branch_code ?? null,
+    appointmentDate: row.appointment_date ?? null,
+    cityId: row.city_id ? Number(row.city_id) : null,
+    cityName: row.city_display_name ?? row.city_name ?? null,
+    address,
+    address1,
+    address2: row.address2 ?? null,
+    address3: row.address3 ?? null,
+    phoneOff1: row.phone_off1 ?? null,
+    phoneOff2: row.phone_off2 ?? null,
+    phoneRes1: row.phone_res1 ?? null,
+    phoneRes2: row.phone_res2 ?? null,
+    mobile: row.mobile ?? null,
+    email: row.email ?? null,
+    status: row.status,
+    createdAt: row.created_at ?? null,
+    updatedAt: row.updated_at ?? null,
+    createdBy: row.created_by ? Number(row.created_by) : null,
+  };
+};
 
 const listFromClause = async () => {
   const usePlaceCity = await hasPlaceCityTable();
@@ -85,6 +100,23 @@ const listFromClause = async () => {
     ? `, ${cityNameSelect('a')}`
     : `, a.city_name AS city_display_name`;
   return { cityJoin, citySelect };
+};
+
+const contactFieldsFromBody = (body: Record<string, unknown>) => {
+  const address1 = emptyToNull(body.address1) ?? emptyToNull(body.address);
+  return {
+    address1,
+    address2: emptyToNull(body.address2),
+    address3: emptyToNull(body.address3),
+    phoneOff1: emptyToNull(body.phoneOff1),
+    phoneOff2: emptyToNull(body.phoneOff2),
+    phoneRes1: emptyToNull(body.phoneRes1),
+    phoneRes2: emptyToNull(body.phoneRes2),
+    mobile: emptyToNull(body.mobile),
+    email: emptyToNull(body.email),
+    // Keep legacy address in sync with address1 for older consumers
+    address: address1,
+  };
 };
 
 router.use(requireAuthentication);
@@ -97,6 +129,8 @@ router.get(
       typeof request.query.status === 'string' ? request.query.status.trim() : '';
     const branchId = intOrNull(request.query.branchId);
     const cityId = intOrNull(request.query.cityId);
+    const cityName =
+      typeof request.query.cityName === 'string' ? request.query.cityName.trim() : '';
     const dateFrom =
       typeof request.query.dateFrom === 'string' ? request.query.dateFrom.trim() : '';
     const dateTo = typeof request.query.dateTo === 'string' ? request.query.dateTo.trim() : '';
@@ -109,10 +143,10 @@ router.get(
 
     if (search) {
       filters.push(
-        `(a.advocate_code LIKE ? OR a.advocate_name LIKE ? OR a.advocate_short LIKE ? OR a.city_name LIKE ? OR a.address LIKE ? OR b.branchName LIKE ?)`
+        `(a.advocate_code LIKE ? OR a.advocate_name LIKE ? OR a.advocate_short LIKE ? OR a.city_name LIKE ? OR a.address LIKE ? OR a.address1 LIKE ? OR a.mobile LIKE ? OR a.email LIKE ? OR b.branchName LIKE ?)`
       );
       const like = `%${search}%`;
-      params.push(like, like, like, like, like, like);
+      params.push(like, like, like, like, like, like, like, like, like);
     }
     if (status === 'Active' || status === 'Inactive') {
       filters.push('a.status = ?');
@@ -125,6 +159,10 @@ router.get(
     if (cityId) {
       filters.push('a.city_id = ?');
       params.push(cityId);
+    }
+    if (cityName && cityName.toLowerCase() !== 'all' && cityName.toLowerCase() !== 'all cities') {
+      filters.push('a.city_name LIKE ?');
+      params.push(`%${cityName}%`);
     }
     if (dateFrom) {
       filters.push('(DATE(a.created_at) >= ? OR a.appointment_date >= ?)');
@@ -212,7 +250,7 @@ router.get(
 router.post(
   '/',
   asyncHandler(async (request, response) => {
-    const body = request.body ?? {};
+    const body = (request.body ?? {}) as Record<string, unknown>;
     const advocateName = emptyToNull(body.advocateName);
     const advocateShort = emptyToNull(body.advocateShort);
     const branchId = intOrNull(body.branchId);
@@ -227,6 +265,8 @@ router.post(
     await assertBranch(branchId);
     await assertAdvocateNameUnique(advocateName);
 
+    const contact = contactFieldsFromBody(body);
+
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
@@ -236,8 +276,10 @@ router.post(
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblAdvocate (
            advocate_code, advocate_name, advocate_short, branch_id, appointment_date,
-           city_id, city_name, address, status, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           city_id, city_name, address, address1, address2, address3,
+           phone_off1, phone_off2, phone_res1, phone_res2, mobile, email,
+           status, created_by
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           advocateCode,
           advocateName,
@@ -246,7 +288,16 @@ router.post(
           appointmentDate,
           intOrNull(body.cityId),
           emptyToNull(body.cityName),
-          emptyToNull(body.address),
+          contact.address,
+          contact.address1,
+          contact.address2,
+          contact.address3,
+          contact.phoneOff1,
+          contact.phoneOff2,
+          contact.phoneRes1,
+          contact.phoneRes2,
+          contact.mobile,
+          contact.email,
           parseStatus(body.status, 'Active'),
           request.user?.userId ?? null,
         ]
@@ -278,7 +329,7 @@ router.put(
       throw AppError.invalid('Invalid advocateId.');
     }
 
-    const body = request.body ?? {};
+    const body = (request.body ?? {}) as Record<string, unknown>;
     const advocateName = emptyToNull(body.advocateName);
     const advocateShort = emptyToNull(body.advocateShort);
     const branchId = intOrNull(body.branchId);
@@ -294,6 +345,7 @@ router.put(
     await assertAdvocateNameUnique(advocateName, advocateId);
 
     const advocateCode = emptyToNull(body.advocateCode);
+    const contact = contactFieldsFromBody(body);
 
     try {
       const [result] = await pool.query<ResultSetHeader>(
@@ -306,6 +358,15 @@ router.put(
              city_id = ?,
              city_name = ?,
              address = ?,
+             address1 = ?,
+             address2 = ?,
+             address3 = ?,
+             phone_off1 = ?,
+             phone_off2 = ?,
+             phone_res1 = ?,
+             phone_res2 = ?,
+             mobile = ?,
+             email = ?,
              status = ?,
              updated_at = CURRENT_TIMESTAMP
          WHERE advocate_id = ?`,
@@ -317,7 +378,16 @@ router.put(
           appointmentDate,
           intOrNull(body.cityId),
           emptyToNull(body.cityName),
-          emptyToNull(body.address),
+          contact.address,
+          contact.address1,
+          contact.address2,
+          contact.address3,
+          contact.phoneOff1,
+          contact.phoneOff2,
+          contact.phoneRes1,
+          contact.phoneRes2,
+          contact.mobile,
+          contact.email,
           parseStatus(body.status, 'Active'),
           advocateId,
         ]

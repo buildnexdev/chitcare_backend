@@ -1,0 +1,338 @@
+import { Router } from 'express';
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { requireAuthentication } from '../../middlewares/auth';
+import { asyncHandler } from '../../middlewares/errorHandler';
+import { pool } from '../../database/db';
+import { AppError } from '../../shared/AppError';
+import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+
+const router = Router();
+
+const memberNameExpr = (alias: string) =>
+  `COALESCE(NULLIF(TRIM(${alias}.member_name), ''), CONCAT('Member #', ${alias}.member_id))`;
+
+const emptyToNull = (value: unknown) => {
+  if (value === undefined || value === null || value === '') return null;
+  return String(value).trim();
+};
+
+const intOrNull = (value: unknown) => {
+  if (value === undefined || value === null || value === '') return null;
+  const n = Number(value);
+  return Number.isInteger(n) ? n : null;
+};
+
+type GuarantorInput = {
+  guarantorId: number | null;
+  guarantorName: string;
+  verifiedDate: string | null;
+  sortOrder: number;
+};
+
+const normalizeGuarantors = (value: unknown): GuarantorInput[] => {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item, index) => {
+      const row = item as Record<string, unknown>;
+      const guarantorName = emptyToNull(row.guarantorName);
+      if (!guarantorName) return null;
+      return {
+        guarantorId: intOrNull(row.guarantorId),
+        guarantorName,
+        verifiedDate: emptyToNull(row.verifiedDate),
+        sortOrder: intOrNull(row.sortOrder) ?? index + 1,
+      };
+    })
+    .filter((row): row is GuarantorInput => row !== null);
+};
+
+const mapGuarantorRow = (row: RowDataPacket) => ({
+  id: Number(row.id),
+  issueId: Number(row.issue_id),
+  guarantorId: row.guarantor_id != null ? Number(row.guarantor_id) : null,
+  guarantorName: row.guarantor_name ?? '',
+  verifiedDate: row.verified_date ? String(row.verified_date).slice(0, 10) : null,
+  sortOrder: Number(row.sort_order ?? 0),
+});
+
+const loadGuarantors = async (connection: PoolConnection | typeof pool, issueId: number) => {
+  const [rows] = await connection.query<RowDataPacket[]>(
+    `SELECT * FROM tblSuretyFormIssueGuarantor
+     WHERE issue_id = ?
+     ORDER BY sort_order ASC, id ASC`,
+    [issueId]
+  );
+  return rows.map(mapGuarantorRow);
+};
+
+const mapIssueRow = (
+  row: RowDataPacket,
+  guarantors: ReturnType<typeof mapGuarantorRow>[]
+) => ({
+  issueId: Number(row.issue_id),
+  branchId: Number(row.branch_id),
+  branchName: row.branch_name ?? null,
+  groupId: row.group_id != null ? Number(row.group_id) : null,
+  groupCode: row.group_code ?? null,
+  groupName: row.group_name ?? null,
+  ticketNumber: row.ticket_number ?? null,
+  prizedSubscriber: row.prized_subscriber ?? '',
+  issueDate: row.issue_date ? String(row.issue_date).slice(0, 10) : null,
+  status: (row.status as 'Active' | 'Cancelled') || 'Active',
+  guarantorCount: guarantors.length,
+  guarantors,
+  createdAt: row.created_at ?? null,
+  updatedAt: row.updated_at ?? null,
+});
+
+const HEADER_SELECT = `
+  SELECT i.*, b.branchName AS branch_name, g.group_code, g.group_name
+  FROM tblSuretyFormIssue i
+  LEFT JOIN tblBranch b ON b.branchID = i.branch_id
+  LEFT JOIN tblChitGroup g ON g.group_id = i.group_id
+`;
+
+async function buildPreview(branchId: number, groupId: number, ticketNumber: string) {
+  const [memberRows] = await pool.query<RowDataPacket[]>(
+    `SELECT gm.ticket_number, ${memberNameExpr('m')} AS prized_subscriber,
+            g.group_code, g.group_name
+     FROM tblChitGroupMember gm
+     INNER JOIN tblMember m ON m.member_id = gm.member_id
+     INNER JOIN tblChitGroup g ON g.group_id = gm.group_id
+     WHERE g.branch_id = ? AND gm.group_id = ? AND gm.ticket_number = ?
+     LIMIT 1`,
+    [branchId, groupId, ticketNumber]
+  );
+  const member = memberRows[0];
+  if (!member) return null;
+
+  const [auctionRows] = await pool.query<RowDataPacket[]>(
+    `SELECT prized_subscriber_name
+     FROM tblAuctionEntry
+     WHERE branch_id = ? AND group_id = ? AND ticket_number = ? AND status = 'Active'
+     ORDER BY auction_date DESC, auction_entry_id DESC
+     LIMIT 1`,
+    [branchId, groupId, ticketNumber]
+  );
+
+  return {
+    ticketNumber: member.ticket_number ?? ticketNumber,
+    prizedSubscriber:
+      auctionRows[0]?.prized_subscriber_name ?? member.prized_subscriber ?? '',
+    groupCode: member.group_code ?? null,
+    groupName: member.group_name ?? null,
+  };
+}
+
+const replaceGuarantors = async (
+  connection: PoolConnection,
+  issueId: number,
+  guarantors: GuarantorInput[]
+) => {
+  await connection.query(`DELETE FROM tblSuretyFormIssueGuarantor WHERE issue_id = ?`, [issueId]);
+  for (const line of guarantors) {
+    await connection.query(
+      `INSERT INTO tblSuretyFormIssueGuarantor
+         (issue_id, guarantor_id, guarantor_name, verified_date, sort_order)
+       VALUES (?, ?, ?, ?, ?)`,
+      [issueId, line.guarantorId, line.guarantorName, line.verifiedDate, line.sortOrder]
+    );
+  }
+};
+
+router.use(requireAuthentication);
+
+router.get(
+  '/preview',
+  asyncHandler(async (request, response) => {
+    const branchId = intOrNull(request.query.branchId);
+    const groupId = intOrNull(request.query.groupId);
+    const ticketNumber = emptyToNull(request.query.ticketNumber);
+    if (!branchId || !groupId || !ticketNumber) {
+      throw AppError.validation('branchId, groupId and ticketNumber are required.');
+    }
+    const preview = await buildPreview(branchId, groupId, ticketNumber);
+    if (!preview) throw AppError.notFound('Subscriber not found for group/ticket.');
+    sendSuccess(response, preview);
+  })
+);
+
+router.get(
+  '/',
+  asyncHandler(async (request, response) => {
+    const page = Math.max(1, Number(request.query.page) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize) || 25));
+    const offset = (page - 1) * pageSize;
+    const branchId = intOrNull(request.query.branchId);
+    const groupId = intOrNull(request.query.groupId);
+    const filters: string[] = [`i.status = 'Active'`];
+    const params: Array<string | number> = [];
+    if (branchId) {
+      filters.push('i.branch_id = ?');
+      params.push(branchId);
+    }
+    if (groupId) {
+      filters.push('i.group_id = ?');
+      params.push(groupId);
+    }
+    const where = `WHERE ${filters.join(' AND ')}`;
+    const [countRows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM tblSuretyFormIssue i ${where}`,
+      params
+    );
+    const total = Number(countRows[0]?.total ?? 0);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `${HEADER_SELECT} ${where}
+       ORDER BY i.issue_date DESC, i.issue_id DESC
+       LIMIT ? OFFSET ?`,
+      [...params, pageSize, offset]
+    );
+    const data = [];
+    for (const row of rows) {
+      const guarantors = await loadGuarantors(pool, Number(row.issue_id));
+      data.push(mapIssueRow(row, guarantors));
+    }
+    if (!data.length) {
+      sendNoData(response, { data, page, pageSize, total }, 'No surety form issues found');
+      return;
+    }
+    sendSuccess(response, { data, page, pageSize, total });
+  })
+);
+
+router.get(
+  '/:id',
+  asyncHandler(async (request, response) => {
+    const id = Number(request.params.id);
+    if (!Number.isInteger(id) || id < 1) throw AppError.invalid('Invalid issue id.');
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `${HEADER_SELECT} WHERE i.issue_id = ? LIMIT 1`,
+      [id]
+    );
+    if (!rows[0]) throw AppError.notFound('Surety form issue not found.');
+    const guarantors = await loadGuarantors(pool, id);
+    sendSuccess(response, mapIssueRow(rows[0], guarantors));
+  })
+);
+
+router.post(
+  '/',
+  asyncHandler(async (request, response) => {
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const branchId = intOrNull(body.branchId);
+    const groupId = intOrNull(body.groupId);
+    const ticketNumber = emptyToNull(body.ticketNumber);
+    const issueDate = emptyToNull(body.issueDate);
+    const guarantors = normalizeGuarantors(body.guarantors);
+    if (!branchId) throw AppError.validation('Branch is required.');
+    if (!groupId) throw AppError.validation('Group is required.');
+    if (!ticketNumber) throw AppError.validation('Ticket number is required.');
+    if (!guarantors.length) throw AppError.validation('Add at least one guarantor.');
+
+    const preview = await buildPreview(branchId, groupId, ticketNumber);
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [result] = await connection.query<ResultSetHeader>(
+        `INSERT INTO tblSuretyFormIssue
+           (branch_id, group_id, ticket_number, prized_subscriber, issue_date, status, created_by)
+         VALUES (?, ?, ?, ?, ?, 'Active', ?)`,
+        [
+          branchId,
+          groupId,
+          ticketNumber,
+          emptyToNull(body.prizedSubscriber) || preview?.prizedSubscriber || null,
+          issueDate,
+          intOrNull(body.createdBy),
+        ]
+      );
+      const issueId = Number(result.insertId);
+      await replaceGuarantors(connection, issueId, guarantors);
+      await connection.commit();
+
+      const [headerRows] = await connection.query<RowDataPacket[]>(
+        `${HEADER_SELECT} WHERE i.issue_id = ? LIMIT 1`,
+        [issueId]
+      );
+      const savedGuarantors = await loadGuarantors(connection, issueId);
+      sendSuccess(
+        response,
+        mapIssueRow(headerRows[0], savedGuarantors),
+        'guarantor added successfully'
+      );
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.put(
+  '/:id',
+  asyncHandler(async (request, response) => {
+    const id = Number(request.params.id);
+    if (!Number.isInteger(id) || id < 1) throw AppError.invalid('Invalid issue id.');
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const guarantors = normalizeGuarantors(body.guarantors);
+    if (!guarantors.length) throw AppError.validation('Add at least one guarantor.');
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [existingRows] = await connection.query<RowDataPacket[]>(
+        `SELECT * FROM tblSuretyFormIssue WHERE issue_id = ? LIMIT 1`,
+        [id]
+      );
+      const existing = existingRows[0];
+      if (!existing) throw AppError.notFound('Surety form issue not found.');
+      if (existing.status === 'Cancelled') {
+        throw AppError.validation('Cancelled issue cannot be edited.');
+      }
+
+      await connection.query(
+        `UPDATE tblSuretyFormIssue SET
+           issue_date = ?,
+           prized_subscriber = COALESCE(?, prized_subscriber)
+         WHERE issue_id = ?`,
+        [
+          emptyToNull(body.issueDate) ||
+            (existing.issue_date ? String(existing.issue_date).slice(0, 10) : null),
+          emptyToNull(body.prizedSubscriber),
+          id,
+        ]
+      );
+      await replaceGuarantors(connection, id, guarantors);
+      await connection.commit();
+
+      const [headerRows] = await connection.query<RowDataPacket[]>(
+        `${HEADER_SELECT} WHERE i.issue_id = ? LIMIT 1`,
+        [id]
+      );
+      const savedGuarantors = await loadGuarantors(connection, id);
+      sendSuccess(response, mapIssueRow(headerRows[0], savedGuarantors), 'Surety form issue updated');
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.delete(
+  '/:id',
+  asyncHandler(async (request, response) => {
+    const id = Number(request.params.id);
+    if (!Number.isInteger(id) || id < 1) throw AppError.invalid('Invalid issue id.');
+    const [result] = await pool.query<ResultSetHeader>(
+      `UPDATE tblSuretyFormIssue SET status = 'Cancelled' WHERE issue_id = ? AND status = 'Active'`,
+      [id]
+    );
+    if (!result.affectedRows) throw AppError.notFound('Surety form issue not found.');
+    sendSuccess(response, { issueId: id, status: 'Cancelled' });
+  })
+);
+
+export default router;

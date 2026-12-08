@@ -1,0 +1,31 @@
+CREATE TABLE IF NOT EXISTS tblAccountVoucher (
+  voucher_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  voucher_type ENUM(
+    'CashReceipt',
+    'CashPayment',
+    'PettyCashReceipt',
+    'PettyCashPayment',
+    'BankDeposit',
+    'BankPayment',
+    'Journal'
+  ) NOT NULL,
+  branch_id BIGINT NOT NULL,
+  header_account_id BIGINT NULL,
+  header_account_name VARCHAR(180) NULL,
+  voucher_date DATE NOT NULL,
+  voucher_series VARCHAR(40) NOT NULL,
+  voucher_no INT NOT NULL DEFAULT 1,
+  current_balance_label VARCHAR(40) NULL,
+  grand_total DECIMAL(14,2) NOT NULL DEFAULT 0,
+  header_narration TEXT NULL,
+  status ENUM('Active', 'Cancelled') NOT NULL DEFAULT 'Active',
+  created_by BIGINT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  modified_by BIGINT NULL,
+  INDEX idx_acct_voucher_branch (branch_id),
+  INDEX idx_acct_voucher_type (voucher_type),
+  INDEX idx_acct_voucher_date (voucher_date),
+  INDEX idx_acct_voucher_status (status),
+  UNIQUE KEY uq_acct_voucher_series_no (branch_id, voucher_type, voucher_series, voucher_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

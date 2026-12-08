@@ -90,6 +90,12 @@ router.get(
     const parentGroupId = intOrNull(request.query.parentGroupId);
     const branchId = intOrNull(request.query.branchId);
     const status = typeof request.query.status === 'string' ? request.query.status.trim() : '';
+    const higher =
+      typeof request.query.higher === 'string'
+        ? request.query.higher.trim()
+        : typeof request.query.parentGroupName === 'string'
+          ? request.query.parentGroupName.trim()
+          : '';
     const page = Math.max(1, Number(request.query.page ?? 1) || 1);
     const pageSize = Math.min(200, Math.max(1, Number(request.query.pageSize ?? 50) || 50));
     const offset = (page - 1) * pageSize;
@@ -103,6 +109,13 @@ router.get(
       );
       const like = `%${search}%`;
       params.push(like, like, like, like);
+    }
+    if (higher) {
+      filters.push(`EXISTS (
+        SELECT 1 FROM tblAccountGroup hp
+        WHERE hp.group_id = g.parent_group_id AND hp.group_name LIKE ?
+      )`);
+      params.push(`%${higher}%`);
     }
     if (primaryGroup) {
       filters.push('g.primary_group = ?');
@@ -219,35 +232,48 @@ router.post(
   asyncHandler(async (request, response) => {
     const body = request.body as Record<string, unknown>;
     const groupName = emptyToNull(body.groupName);
-    const primaryGroup = emptyToNull(body.primaryGroup);
-    const groupNature = emptyToNull(body.groupNature);
-    const accountType = emptyToNull(body.accountType);
     const status = emptyToNull(body.status) ?? 'Active';
+    const parentGroupId = intOrNull(body.parentGroupId);
 
-    if (!groupName || !primaryGroup || !groupNature || !accountType) {
-      throw AppError.validation(
-        'Group name, primary group, group nature and account type are required.'
-      );
+    if (!groupName) {
+      throw AppError.validation('Account group name is required.');
     }
-    if (!PRIMARY_GROUPS.includes(primaryGroup as (typeof PRIMARY_GROUPS)[number])) {
+    if (!parentGroupId) {
+      throw AppError.validation('Group under is required.');
+    }
+
+    const [parentRows] = await pool.query<RowDataPacket[]>(
+      `SELECT group_id, allow_sub_group_creation, primary_group, group_nature, account_type
+       FROM tblAccountGroup WHERE group_id = ? LIMIT 1`,
+      [parentGroupId]
+    );
+    if (!parentRows[0]) {
+      throw AppError.validation('Parent group not found.');
+    }
+    if (!parentRows[0].allow_sub_group_creation) {
+      throw AppError.validation('Selected parent group does not allow sub group creation.');
+    }
+
+    const inheritedPrimary =
+      emptyToNull(body.primaryGroup) ?? String(parentRows[0].primary_group ?? 'Assets');
+    const inheritedNature =
+      emptyToNull(body.groupNature) ?? String(parentRows[0].group_nature ?? 'Asset');
+    const inheritedAccountType =
+      emptyToNull(body.accountType) ?? String(parentRows[0].account_type ?? 'General');
+
+    if (!PRIMARY_GROUPS.includes(inheritedPrimary as (typeof PRIMARY_GROUPS)[number])) {
       throw AppError.validation('Invalid primary group.');
     }
-    if (!GROUP_NATURES.includes(groupNature as (typeof GROUP_NATURES)[number])) {
+    if (!GROUP_NATURES.includes(inheritedNature as (typeof GROUP_NATURES)[number])) {
       throw AppError.validation('Invalid group nature.');
     }
 
-    const parentGroupId = intOrNull(body.parentGroupId);
-    if (parentGroupId) {
-      const [parentRows] = await pool.query<RowDataPacket[]>(
-        `SELECT group_id, allow_sub_group_creation FROM tblAccountGroup WHERE group_id = ? LIMIT 1`,
-        [parentGroupId]
-      );
-      if (!parentRows[0]) {
-        throw AppError.validation('Parent group not found.');
-      }
-      if (!parentRows[0].allow_sub_group_creation) {
-        throw AppError.validation('Selected parent group does not allow sub group creation.');
-      }
+    const [nameDup] = await pool.query<RowDataPacket[]>(
+      `SELECT group_id FROM tblAccountGroup WHERE LOWER(group_name) = LOWER(?) LIMIT 1`,
+      [groupName]
+    );
+    if (nameDup[0]) {
+      throw AppError.exists('Account Group Name already exists.');
     }
 
     let groupCode = emptyToNull(body.groupCode);
@@ -264,7 +290,7 @@ router.post(
     }
 
     const normalBalance =
-      emptyToNull(body.normalBalance) ?? resolveNormalBalance(groupNature);
+      emptyToNull(body.normalBalance) ?? resolveNormalBalance(inheritedNature);
 
     const [result] = await pool.query<ResultSetHeader>(
       `INSERT INTO tblAccountGroup (
@@ -279,11 +305,11 @@ router.post(
         groupName,
         emptyToNull(body.shortName),
         parentGroupId,
-        primaryGroup,
-        groupNature,
+        inheritedPrimary,
+        inheritedNature,
         emptyToNull(body.description),
         status,
-        accountType,
+        inheritedAccountType,
         normalBalance,
         intOrNull(body.balanceSheetGroupId),
         intOrNull(body.profitLossGroupId),
@@ -336,6 +362,15 @@ router.put(
     if (!groupName) {
       throw AppError.validation('Group name is required.');
     }
+
+    const [nameDup] = await pool.query<RowDataPacket[]>(
+      `SELECT group_id FROM tblAccountGroup
+       WHERE LOWER(group_name) = LOWER(?) AND group_id <> ? LIMIT 1`,
+      [groupName, groupId]
+    );
+    if (nameDup[0]) {
+      throw AppError.exists('Account Group Name already exists.');
+    }
     if (!PRIMARY_GROUPS.includes(primaryGroup as (typeof PRIMARY_GROUPS)[number])) {
       throw AppError.validation('Invalid primary group.');
     }
@@ -376,6 +411,13 @@ router.put(
       ? 1
       : boolToTiny(body.isSystemGroup, false);
 
+    const nextParentGroupId =
+      body.parentGroupId === undefined ? existing.parent_group_id : parentGroupId;
+    const nextDisplayOrder =
+      body.displayOrder === undefined
+        ? existing.display_order
+        : intOrNull(body.displayOrder);
+
     await pool.query(
       `UPDATE tblAccountGroup
        SET group_code = ?,
@@ -406,27 +448,47 @@ router.put(
       [
         groupCode,
         groupName,
-        emptyToNull(body.shortName),
-        parentGroupId,
+        body.shortName === undefined ? existing.short_name : emptyToNull(body.shortName),
+        nextParentGroupId,
         primaryGroup,
         groupNature,
-        emptyToNull(body.description),
+        body.description === undefined ? existing.description : emptyToNull(body.description),
         emptyToNull(body.status) ?? existing.status,
         accountType,
-        emptyToNull(body.normalBalance) ?? resolveNormalBalance(groupNature),
-        intOrNull(body.balanceSheetGroupId),
-        intOrNull(body.profitLossGroupId),
-        boolToTiny(body.allowLedgerCreation, true),
-        boolToTiny(body.allowSubGroupCreation, true),
-        boolToTiny(body.branchApplicable, true),
+        emptyToNull(body.normalBalance) ??
+          existing.normal_balance ??
+          resolveNormalBalance(groupNature),
+        body.balanceSheetGroupId === undefined
+          ? existing.balance_sheet_group_id
+          : intOrNull(body.balanceSheetGroupId),
+        body.profitLossGroupId === undefined
+          ? existing.profit_loss_group_id
+          : intOrNull(body.profitLossGroupId),
+        body.allowLedgerCreation === undefined
+          ? boolToTiny(existing.allow_ledger_creation, true)
+          : boolToTiny(body.allowLedgerCreation, true),
+        body.allowSubGroupCreation === undefined
+          ? boolToTiny(existing.allow_sub_group_creation, true)
+          : boolToTiny(body.allowSubGroupCreation, true),
+        body.branchApplicable === undefined
+          ? boolToTiny(existing.branch_applicable, true)
+          : boolToTiny(body.branchApplicable, true),
         isSystemGroup,
-        intOrNull(body.branchId),
-        intOrNull(body.displayOrder),
-        boolToTiny(body.openingBalanceAllowed, true),
-        boolToTiny(body.budgetApplicable, false),
-        boolToTiny(body.costCenterRequired, false),
-        boolToTiny(body.narrationRequired, false),
-        emptyToNull(body.remarks),
+        body.branchId === undefined ? existing.branch_id : intOrNull(body.branchId),
+        nextDisplayOrder,
+        body.openingBalanceAllowed === undefined
+          ? boolToTiny(existing.opening_balance_allowed, true)
+          : boolToTiny(body.openingBalanceAllowed, true),
+        body.budgetApplicable === undefined
+          ? boolToTiny(existing.budget_applicable, false)
+          : boolToTiny(body.budgetApplicable, false),
+        body.costCenterRequired === undefined
+          ? boolToTiny(existing.cost_center_required, false)
+          : boolToTiny(body.costCenterRequired, false),
+        body.narrationRequired === undefined
+          ? boolToTiny(existing.narration_required, false)
+          : boolToTiny(body.narrationRequired, false),
+        body.remarks === undefined ? existing.remarks : emptyToNull(body.remarks),
         groupId,
       ]
     );
@@ -476,6 +538,71 @@ router.patch(
     );
 
     sendSuccess(response, { groupId, status: 'Inactive' }, 'Account group deactivated');
+  })
+);
+
+router.patch(
+  '/:groupId/activate',
+  asyncHandler(async (request, response) => {
+    const groupId = Number(request.params.groupId);
+    if (!Number.isInteger(groupId) || groupId < 1) {
+      throw AppError.invalid('Invalid groupId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT group_id, status FROM tblAccountGroup WHERE group_id = ? LIMIT 1`,
+      [groupId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Account group not found.');
+    }
+
+    await pool.query(
+      `UPDATE tblAccountGroup SET status = 'Active', updated_at = CURRENT_TIMESTAMP WHERE group_id = ?`,
+      [groupId]
+    );
+
+    sendSuccess(response, { groupId, status: 'Active' }, 'Account group activated');
+  })
+);
+
+router.delete(
+  '/:groupId',
+  asyncHandler(async (request, response) => {
+    const groupId = Number(request.params.groupId);
+    if (!Number.isInteger(groupId) || groupId < 1) {
+      throw AppError.invalid('Invalid groupId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT group_id, is_system_group FROM tblAccountGroup WHERE group_id = ? LIMIT 1`,
+      [groupId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Account group not found.');
+    }
+    if (Boolean(rows[0].is_system_group)) {
+      throw AppError.validation('System account groups cannot be deleted.');
+    }
+
+    const [childRows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM tblAccountGroup WHERE parent_group_id = ?`,
+      [groupId]
+    );
+    if (Number(childRows[0]?.total ?? 0) > 0) {
+      throw AppError.validation('Delete or reassign child groups before deleting this group.');
+    }
+
+    const [ledgerRows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM tblAccount WHERE account_group_id = ?`,
+      [groupId]
+    );
+    if (Number(ledgerRows[0]?.total ?? 0) > 0) {
+      throw AppError.validation('Account group has linked ledgers and cannot be deleted.');
+    }
+
+    await pool.query(`DELETE FROM tblAccountGroup WHERE group_id = ?`, [groupId]);
+    sendSuccess(response, { groupId }, 'Account group deleted');
   })
 );
 

@@ -97,6 +97,9 @@ const mapRow = (row: RowDataPacket) => ({
   transactionTypeCode: row.transaction_type_code,
   transactionTypeName: row.transaction_type_name,
   shortName: row.short_name ?? null,
+  seriesType: row.series_type ?? null,
+  vatType: row.vat_type ?? null,
+  voucherSeries: row.voucher_series ?? null,
   transactionCategory: row.transaction_category,
   transactionNature: row.transaction_nature,
   description: row.description ?? null,
@@ -291,9 +294,11 @@ const upsertMappings = async (
 
 const validatePayload = (body: Record<string, unknown>, existing?: RowDataPacket) => {
   const transactionTypeName = emptyToNull(body.transactionTypeName);
+  const shortName = emptyToNull(body.shortName) ?? emptyToNull(existing?.short_name);
   const transactionCategory =
-    emptyToNull(body.transactionCategory) ?? existing?.transaction_category;
-  const transactionNature = emptyToNull(body.transactionNature) ?? existing?.transaction_nature;
+    emptyToNull(body.transactionCategory) ?? existing?.transaction_category ?? 'Other';
+  const transactionNature =
+    emptyToNull(body.transactionNature) ?? existing?.transaction_nature ?? 'Both';
   const voucherType = emptyToNull(body.voucherType) ?? existing?.voucher_type;
   const status = emptyToNull(body.status) ?? existing?.status ?? 'Active';
   const branchScope = emptyToNull(body.branchScope) ?? existing?.branch_scope ?? 'All Branches';
@@ -308,16 +313,15 @@ const validatePayload = (body: Record<string, unknown>, existing?: RowDataPacket
   if (!transactionTypeName) {
     throw AppError.validation('Transaction type name is required.');
   }
+  if (!shortName) {
+    throw AppError.validation('Short name is required.');
+  }
   if (
-    !transactionCategory ||
     !TRANSACTION_CATEGORIES.includes(transactionCategory as (typeof TRANSACTION_CATEGORIES)[number])
   ) {
     throw AppError.validation('Valid transaction category is required.');
   }
-  if (
-    !transactionNature ||
-    !TRANSACTION_NATURES.includes(transactionNature as (typeof TRANSACTION_NATURES)[number])
-  ) {
+  if (!TRANSACTION_NATURES.includes(transactionNature as (typeof TRANSACTION_NATURES)[number])) {
     throw AppError.validation('Valid transaction nature is required.');
   }
   if (!voucherType || !VOUCHER_TYPES.includes(voucherType as (typeof VOUCHER_TYPES)[number])) {
@@ -341,6 +345,7 @@ const validatePayload = (body: Record<string, unknown>, existing?: RowDataPacket
 
   return {
     transactionTypeName,
+    shortName: String(shortName),
     transactionCategory: String(transactionCategory),
     transactionNature: String(transactionNature),
     voucherType: String(voucherType),
@@ -350,6 +355,9 @@ const validatePayload = (body: Record<string, unknown>, existing?: RowDataPacket
     branchIds,
     roleIds,
     userIds,
+    seriesType: emptyToNull(body.seriesType) ?? emptyToNull(existing?.series_type),
+    vatType: emptyToNull(body.vatType) ?? emptyToNull(existing?.vat_type),
+    voucherSeries: emptyToNull(body.voucherSeries) ?? emptyToNull(existing?.voucher_series),
   };
 };
 
@@ -551,8 +559,9 @@ router.post(
 
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblTransactionType (
-           transaction_type_code, transaction_type_name, short_name, transaction_category,
-           transaction_nature, description, voucher_type, default_voucher_prefix,
+           transaction_type_code, transaction_type_name, short_name, series_type, vat_type,
+           voucher_series, transaction_category, transaction_nature, description, voucher_type,
+           default_voucher_prefix,
            auto_voucher_number, allow_manual_voucher_number, require_narration,
            default_narration_id, require_reference_number, require_attachment,
            default_debit_account_id, default_credit_account_id, allow_account_override,
@@ -563,11 +572,14 @@ router.post(
            allow_multiple_accounts, allow_multiple_branches, allow_reversal,
            require_supporting_document, branch_scope, display_order, effective_from,
            effective_to, is_system_type, status, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           transactionTypeCode,
           validated.transactionTypeName,
-          emptyToNull(body.shortName),
+          validated.shortName,
+          validated.seriesType,
+          validated.vatType,
+          validated.voucherSeries,
           validated.transactionCategory,
           validated.transactionNature,
           emptyToNull(body.description),
@@ -681,6 +693,9 @@ router.put(
          SET transaction_type_code = ?,
              transaction_type_name = ?,
              short_name = ?,
+             series_type = ?,
+             vat_type = ?,
+             voucher_series = ?,
              transaction_category = ?,
              transaction_nature = ?,
              description = ?,
@@ -722,7 +737,10 @@ router.put(
         [
           transactionTypeCode,
           validated.transactionTypeName,
-          emptyToNull(body.shortName),
+          validated.shortName,
+          validated.seriesType,
+          validated.vatType,
+          validated.voucherSeries,
           validated.transactionCategory,
           validated.transactionNature,
           emptyToNull(body.description),
@@ -834,6 +852,56 @@ router.patch(
         { transactionTypeId, status: nextStatus },
         nextStatus === 'Inactive' ? 'Transaction type deactivated' : 'Transaction type activated'
       );
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.delete(
+  '/:transactionTypeId',
+  asyncHandler(async (request, response) => {
+    const transactionTypeId = Number(request.params.transactionTypeId);
+    if (!Number.isInteger(transactionTypeId) || transactionTypeId < 1) {
+      throw AppError.invalid('Invalid transactionTypeId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT transaction_type_id, is_system_type FROM tblTransactionType
+       WHERE transaction_type_id = ? LIMIT 1`,
+      [transactionTypeId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Transaction type not found.');
+    }
+    if (Boolean(rows[0].is_system_type)) {
+      throw AppError.validation('System transaction types cannot be deleted.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(`DELETE FROM tblTransactionTypeBranch WHERE transaction_type_id = ?`, [
+        transactionTypeId,
+      ]);
+      await connection.query(`DELETE FROM tblTransactionTypeRole WHERE transaction_type_id = ?`, [
+        transactionTypeId,
+      ]);
+      await connection.query(`DELETE FROM tblTransactionTypeUser WHERE transaction_type_id = ?`, [
+        transactionTypeId,
+      ]);
+      await connection.query(
+        `DELETE FROM tblTransactionTypeStatusHistory WHERE transaction_type_id = ?`,
+        [transactionTypeId]
+      );
+      await connection.query(`DELETE FROM tblTransactionType WHERE transaction_type_id = ?`, [
+        transactionTypeId,
+      ]);
+      await connection.commit();
+      sendSuccess(response, { transactionTypeId }, 'Transaction type deleted');
     } catch (error) {
       await connection.rollback();
       throw error;

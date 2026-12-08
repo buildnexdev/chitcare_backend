@@ -161,6 +161,7 @@ const mapListRow = (row: RowDataPacket) => ({
       ? null
       : Number(row.chit_duration_months),
   hasTransactions: Boolean(row.has_transactions),
+  remarks: row.remarks ?? null,
 });
 
 const assertActiveReady = (body: Record<string, unknown>) => {

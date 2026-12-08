@@ -45,10 +45,17 @@ const mapReceipt = (row: RowDataPacket) => ({
 
 const mapCancellation = (row: RowDataPacket) => ({
   cancellationId: Number(row.cancellation_id),
-  receiptId: Number(row.receipt_id),
+  receiptId: row.receipt_id != null ? Number(row.receipt_id) : null,
+  branchId: row.branch_id != null ? Number(row.branch_id) : null,
+  branchName: row.branch_name ?? null,
   receiptNumber: row.receipt_number,
+  receiptSeries: row.receipt_series ?? null,
   receiptDate: row.receipt_date ? String(row.receipt_date).slice(0, 10) : null,
-  subscriberName: row.subscriber_name ?? '',
+  subscriberName: row.subscriber_name ?? row.receipt_subscriber_name ?? '',
+  groupCode: row.group_code ?? null,
+  ticketNumber: row.ticket_number ?? null,
+  mode: row.mode ?? null,
+  receiptAmount: Number(row.receipt_amount ?? 0),
   cancellationDate: row.cancellation_date ? String(row.cancellation_date).slice(0, 10) : null,
   cancellationReason: row.cancellation_reason,
   additionalRemarks: row.additional_remarks ?? '',
@@ -144,12 +151,52 @@ router.get(
     const page = Math.max(1, Number(request.query.page ?? 1) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
+    const branchId = intOrNull(request.query.branchId);
+    const groupCode = emptyToNull(request.query.groupCode);
+    const mode = emptyToNull(request.query.mode);
+    const dateFrom = emptyToNull(request.query.dateFrom);
+    const dateTo = emptyToNull(request.query.dateTo);
+    const receiptSeries = emptyToNull(request.query.receiptSeries);
+    const receiptNoFrom = emptyToNull(request.query.receiptNoFrom);
+    const receiptNoTo = emptyToNull(request.query.receiptNoTo);
     const filters = ['1=1'];
     const params: Array<string | number> = [];
 
+    if (branchId) {
+      filters.push('c.branch_id = ?');
+      params.push(branchId);
+    }
+    if (groupCode) {
+      filters.push('c.group_code = ?');
+      params.push(groupCode);
+    }
+    if (mode) {
+      filters.push('c.mode = ?');
+      params.push(mode);
+    }
+    if (dateFrom) {
+      filters.push('COALESCE(c.receipt_date, c.cancellation_date) >= ?');
+      params.push(dateFrom);
+    }
+    if (dateTo) {
+      filters.push('COALESCE(c.receipt_date, c.cancellation_date) <= ?');
+      params.push(dateTo);
+    }
+    if (receiptSeries) {
+      filters.push('c.receipt_series = ?');
+      params.push(receiptSeries);
+    }
+    if (receiptNoFrom) {
+      filters.push('CAST(c.receipt_number AS UNSIGNED) >= CAST(? AS UNSIGNED)');
+      params.push(receiptNoFrom);
+    }
+    if (receiptNoTo) {
+      filters.push('CAST(c.receipt_number AS UNSIGNED) <= CAST(? AS UNSIGNED)');
+      params.push(receiptNoTo);
+    }
     if (search) {
       filters.push(
-        `(c.receipt_number LIKE ? OR r.subscriber_name LIKE ? OR c.cancellation_reason LIKE ?)`
+        `(c.receipt_number LIKE ? OR COALESCE(c.subscriber_name, r.subscriber_name) LIKE ? OR c.cancellation_reason LIKE ?)`
       );
       const like = `%${search}%`;
       params.push(like, like, like);
@@ -165,11 +212,15 @@ router.get(
     );
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT c.*,
-              r.receipt_date, r.subscriber_name,
+              COALESCE(c.receipt_date, r.receipt_date) AS receipt_date,
+              COALESCE(c.subscriber_name, r.subscriber_name) AS subscriber_name,
+              r.subscriber_name AS receipt_subscriber_name,
+              b.branchName AS branch_name,
               req.FullName AS requested_by_name,
               appr.FullName AS approved_by_name
        FROM tblReceiptCancellation c
        LEFT JOIN tblReceipt r ON r.receipt_id = c.receipt_id
+       LEFT JOIN tblBranch b ON b.branchID = c.branch_id
        LEFT JOIN tblUser req ON req.UserId = c.requested_by
        LEFT JOIN tblUser appr ON appr.UserId = c.approved_by
        WHERE ${where}
@@ -197,15 +248,75 @@ router.post(
   asyncHandler(async (request, response) => {
     const body = request.body ?? {};
     const receiptId = intOrNull(body.receiptId);
-    const cancellationDate = emptyToNull(body.cancellationDate);
-    const cancellationReason = emptyToNull(body.cancellationReason);
+    const branchId = intOrNull(body.branchId);
+    const subscriberName = emptyToNull(body.subscriberName);
+    const groupCode = emptyToNull(body.groupCode);
+    const ticketNumber = emptyToNull(body.ticketNumber);
+    const mode = emptyToNull(body.mode) || 'Cash';
+    const receiptSeries = emptyToNull(body.receiptSeries);
+    const receiptNumber =
+      emptyToNull(body.receiptNumber) ||
+      emptyToNull(body.receiptNo) ||
+      [receiptSeries, emptyToNull(body.receiptNo)].filter(Boolean).join('/') ||
+      null;
+    const receiptAmount = Number(body.receiptAmount ?? 0) || 0;
+    const receiptDate = emptyToNull(body.receiptDate);
+    const cancellationDate =
+      emptyToNull(body.cancellationDate) || receiptDate || new Date().toISOString().slice(0, 10);
+    const cancellationReason = emptyToNull(body.cancellationReason) || 'Other';
     const additionalRemarks = emptyToNull(body.additionalRemarks);
     const requestedBy = intOrNull(body.requestedBy) ?? request.user?.userId ?? null;
     const approvedBy = intOrNull(body.approvedBy);
-    const approvalStatus = emptyToNull(body.approvalStatus) ?? 'Pending';
-    const cancellationStatus = emptyToNull(body.cancellationStatus) ?? 'Pending';
+    const approvalStatus = emptyToNull(body.approvalStatus) ?? 'Approved';
+    const cancellationStatus = emptyToNull(body.cancellationStatus) ?? 'Cancelled';
 
-    if (!receiptId || !cancellationDate || !cancellationReason) {
+    // Classic Utilities entry: manual cancel without selecting an existing receipt id.
+    if (!receiptId) {
+      if (!branchId) throw AppError.validation('Branch is required.');
+      if (!subscriberName) throw AppError.validation('Subscriber is required.');
+      if (!groupCode || !ticketNumber) {
+        throw AppError.validation('Group and ticket number are required.');
+      }
+      if (!receiptNumber) throw AppError.validation('Receipt number is required.');
+      if (!receiptAmount) throw AppError.validation('Receipt amount is required.');
+
+      const [result] = await pool.query<ResultSetHeader>(
+        `INSERT INTO tblReceiptCancellation (
+           receipt_id, branch_id, receipt_number, subscriber_name, group_code, ticket_number,
+           mode, receipt_series, receipt_amount, receipt_date,
+           cancellation_date, cancellation_reason, additional_remarks,
+           requested_by, approved_by, approval_status, cancellation_status, created_by
+         ) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          branchId,
+          receiptNumber,
+          subscriberName,
+          groupCode,
+          ticketNumber,
+          mode,
+          receiptSeries,
+          receiptAmount,
+          receiptDate,
+          cancellationDate,
+          cancellationReason,
+          additionalRemarks,
+          requestedBy,
+          approvedBy,
+          approvalStatus,
+          cancellationStatus,
+          request.user?.userId ?? null,
+        ]
+      );
+
+      sendSuccess(
+        response,
+        { cancellationId: Number(result.insertId) },
+        'data saved successfully'
+      );
+      return;
+    }
+
+    if (!cancellationDate || !cancellationReason) {
       throw AppError.validation('Receipt, cancellation date and reason are required.');
     }
     if (
@@ -234,12 +345,24 @@ router.post(
       await connection.beginTransaction();
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblReceiptCancellation (
-           receipt_id, receipt_number, cancellation_date, cancellation_reason, additional_remarks,
+           receipt_id, branch_id, receipt_number, subscriber_name, group_code, ticket_number,
+           mode, receipt_series, receipt_amount, receipt_date,
+           cancellation_date, cancellation_reason, additional_remarks,
            requested_by, approved_by, approval_status, cancellation_status, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           receiptId,
+          branchId ?? receiptRows[0].branch_id ?? null,
           receiptRows[0].receipt_number,
+          receiptRows[0].subscriber_name ?? null,
+          receiptRows[0].chit_group_name ?? null,
+          receiptRows[0].ticket_number ?? null,
+          receiptRows[0].payment_mode ?? receiptRows[0].mode ?? null,
+          receiptRows[0].receipt_series ?? null,
+          Number(receiptRows[0].receipt_amount ?? 0),
+          receiptRows[0].receipt_date
+            ? String(receiptRows[0].receipt_date).slice(0, 10)
+            : null,
           cancellationDate,
           cancellationReason,
           additionalRemarks,
@@ -262,7 +385,7 @@ router.post(
       sendSuccess(
         response,
         { cancellationId: Number(result.insertId) },
-        'Receipt cancellation saved.'
+        'data saved successfully'
       );
     } catch (error) {
       await connection.rollback();

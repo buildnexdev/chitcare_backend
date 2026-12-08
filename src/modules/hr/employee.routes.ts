@@ -2,6 +2,7 @@ import { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
+import bcrypt from 'bcryptjs';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
 import { asyncHandler } from '../../middlewares/errorHandler';
@@ -62,6 +63,70 @@ const maskPan = (value: string | null | undefined) => {
   if (value.length < 4) return '****';
   return `${value.slice(0, 2)}******${value.slice(-2)}`;
 };
+
+const intOrNull = (value: unknown) => {
+  if (value === undefined || value === null || value === '') return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+
+const META_START = '---STAFF_META---';
+const META_END = '---END_STAFF_META---';
+
+const parseStaffMeta = (raw?: string | null): Record<string, unknown> => {
+  if (!raw) return {};
+  const start = raw.indexOf(META_START);
+  const end = raw.indexOf(META_END);
+  if (start < 0 || end < 0 || end <= start) return {};
+  try {
+    return JSON.parse(raw.slice(start + META_START.length, end).trim()) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+};
+
+const activityFromMeta = (meta: Record<string, unknown>) => {
+  const flags: string[] = [];
+  if (meta.introducedAsMember) flags.push('M');
+  if (meta.introducedAsAgent) flags.push('A');
+  if (meta.introducedAsGuarantor) flags.push('G');
+  if (meta.introducedAsStaff) flags.push('S');
+  if (!flags.length && meta.introducedAsAll) return 'M, A, G, S';
+  return flags.join(', ') || 'S';
+};
+
+async function assertPhoneAvailable(
+  phoneNumber: string,
+  excludeUserId?: number
+): Promise<void> {
+  if (!phoneNumber) return;
+  const params: Array<string | number> = [phoneNumber];
+  let sql = `SELECT UserId FROM tblUser WHERE PhoneNumber = ?`;
+  if (excludeUserId) {
+    sql += ` AND UserId <> ?`;
+    params.push(excludeUserId);
+  }
+  sql += ` LIMIT 1`;
+  const [rows] = await pool.query<RowDataPacket[]>(sql, params);
+  if (rows[0]) {
+    throw AppError.exists('Mobile number is already registered.');
+  }
+}
+
+async function upsertUserPassword(
+  conn: Awaited<ReturnType<typeof pool.getConnection>>,
+  userID: number,
+  password: string
+) {
+  const trimmed = password.trim();
+  if (!trimmed) return;
+  const hash = await bcrypt.hash(trimmed, 10);
+  await conn.query(`UPDATE tblUserPassword SET IsCurrent = 0 WHERE UserId = ?`, [userID]);
+  await conn.query(
+    `INSERT INTO tblUserPassword (UserId, PasswordHash, IsCurrent) VALUES (?, ?, 1)`,
+    [userID, hash]
+  );
+}
 
 async function nextEmployeeCode(): Promise<string> {
   const [rows] = await pool.query<RowDataPacket[]>(
@@ -134,6 +199,8 @@ async function loadEmployee(userID: number) {
       role: user.Role,
       isActive: Boolean(user.IsActive),
       fullName: user.FullName,
+      branchID: user.branchID ? Number(user.branchID) : null,
+      staffMeta: user.staff_meta ?? null,
     },
     official: officialRows[0] ?? null,
     education,
@@ -156,6 +223,11 @@ router.use(requireAuthentication);
 router.get('/', async (request, response) => {
   try {
     const search = typeof request.query.search === 'string' ? request.query.search.trim() : '';
+    const branchId = intOrNull(request.query.branchId);
+    const joiningDateFrom =
+      typeof request.query.joiningDateFrom === 'string' ? request.query.joiningDateFrom.trim() : '';
+    const joiningDateTo =
+      typeof request.query.joiningDateTo === 'string' ? request.query.joiningDateTo.trim() : '';
     const page = Math.max(1, Number(request.query.page ?? 1) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
@@ -165,10 +237,22 @@ router.get('/', async (request, response) => {
 
     if (search) {
       filters.push(
-        `(u.FullName LIKE ? OR u.firstName LIKE ? OR u.lastName LIKE ? OR u.employeeCode LIKE ? OR u.PhoneNumber LIKE ? OR u.Email LIKE ?)`
+        `(u.FullName LIKE ? OR u.firstName LIKE ? OR u.lastName LIKE ? OR u.employeeCode LIKE ? OR u.PhoneNumber LIKE ? OR u.Email LIKE ? OR u.fatherName LIKE ?)`
       );
       const like = `%${search}%`;
-      params.push(like, like, like, like, like, like);
+      params.push(like, like, like, like, like, like, like);
+    }
+    if (branchId) {
+      filters.push('u.branchID = ?');
+      params.push(branchId);
+    }
+    if (joiningDateFrom) {
+      filters.push('o.joiningDate >= ?');
+      params.push(joiningDateFrom);
+    }
+    if (joiningDateTo) {
+      filters.push('o.joiningDate <= ?');
+      params.push(joiningDateTo);
     }
 
     const where = filters.join(' AND ');
@@ -187,23 +271,55 @@ router.get('/', async (request, response) => {
          u.FullName AS fullName,
          u.firstName,
          u.lastName,
+         u.fatherName,
+         u.city,
          u.PhoneNumber AS phoneNumber,
          u.Email AS email,
          u.IsActive AS isActive,
+         u.branchID AS branchId,
+         u.staff_meta AS staffMeta,
+         b.branchName AS branchName,
          o.department,
          o.designation,
          o.employeeStatus,
          o.joiningDate
        FROM tblUser u
        LEFT JOIN tblUserOfficialDetails o ON o.userID = u.UserId
+       LEFT JOIN tblBranch b ON b.branchID = u.branchID
        WHERE ${where}
        ORDER BY u.UpdatedAt DESC
        LIMIT ? OFFSET ?`,
       [...params, pageSize, offset]
     );
 
+    const data = rows.map((row) => {
+      const meta = parseStaffMeta(row.staffMeta as string | null);
+      const employeeStatus =
+        row.employeeStatus ??
+        (Number(row.isActive) === 1 || row.isActive === true ? 'Active' : 'Inactive');
+      return {
+        userID: Number(row.userID),
+        employeeCode: row.employeeCode,
+        fullName: row.fullName,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        fatherName: row.fatherName ?? null,
+        place: row.city ?? null,
+        phoneNumber: row.phoneNumber,
+        email: row.email,
+        isActive: row.isActive,
+        branchId: row.branchId ? Number(row.branchId) : null,
+        branchName: row.branchName ?? null,
+        department: row.department,
+        designation: row.designation,
+        employeeStatus,
+        joiningDate: row.joiningDate,
+        activity: activityFromMeta(meta),
+      };
+    });
+
     const payload = {
-      data: rows,
+      data,
       page,
       pageSize,
       total: Number(countRows[0]?.total ?? 0),
@@ -246,16 +362,24 @@ router.post('/', upload.any(), async (request, response) => {
     const documents = parseJsonField<Array<Record<string, unknown>>>(request.body.documents, []);
 
     const firstName = String(personal.firstName ?? '').trim();
-    const lastName = String(personal.lastName ?? '').trim();
-    if (!firstName || !lastName) {
-      throw AppError.validation('First name and last name are required.');
+    let lastName = String(personal.lastName ?? '').trim();
+    if (!firstName) {
+      throw AppError.validation('First name is required.');
     }
+    if (!lastName) lastName = '.';
 
-    const fullName = [firstName, String(personal.middleName ?? '').trim(), lastName]
-      .filter(Boolean)
-      .join(' ');
+    const namePrefix = String(personal.namePrefix ?? '').trim();
+    const fullName =
+      String(personal.fullName ?? '').trim() ||
+      [namePrefix, firstName, String(personal.middleName ?? '').trim(), lastName === '.' ? '' : lastName]
+        .filter(Boolean)
+        .join(' ');
     const employeeCode = String(personal.employeeCode ?? '').trim() || (await nextEmployeeCode());
     const phoneNumber = String(personal.phoneNumber ?? '').trim();
+    await assertPhoneAvailable(phoneNumber);
+    const branchID = intOrNull(personal.branchID ?? official.branchID);
+    const staffMeta = emptyToNull(personal.staffMeta ?? official.staffMeta);
+    const password = String(personal.password ?? '').trim();
     const emailID = String(personal.emailID ?? '').trim();
     const loginUsername =
       String(official.loginUsername ?? personal.userName ?? '').trim() ||
@@ -274,8 +398,9 @@ router.post('/', upload.any(), async (request, response) => {
          fatherName, motherName, dateOfBirth, gender, maritalStatus, bloodGroup,
          alternatePhoneNumber, emailID, personalEmailID,
          addressLine1, addressLine2, country, state, district, city, pincode,
-         emergencyContactName, emergencyContactNumber, relationship
-       ) VALUES (?, ?, ?, ?, 'Employee', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         emergencyContactName, emergencyContactNumber, relationship,
+         branchID, staff_meta
+       ) VALUES (?, ?, ?, ?, 'Employee', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         loginUsername,
         loginEmail,
@@ -305,10 +430,13 @@ router.post('/', upload.any(), async (request, response) => {
         emptyToNull(personal.emergencyContactName),
         emptyToNull(personal.emergencyContactNumber),
         emptyToNull(personal.relationship),
+        branchID,
+        staffMeta,
       ]
     );
 
     const userID = Number(userResult.insertId);
+    await upsertUserPassword(conn, userID, password);
 
     const basicSalary = numOrNull(official.basicSalary) ?? 0;
     const hra = numOrNull(official.hra) ?? 0;
@@ -468,6 +596,231 @@ router.post('/', upload.any(), async (request, response) => {
     throw AppError.server('Unable to create employee.');
   } finally {
     conn.release();
+  }
+});
+
+router.put('/:userID', upload.any(), async (request, response) => {
+  const userID = Number(request.params.userID);
+  if (!Number.isInteger(userID) || userID < 1) {
+    throw AppError.invalid('Invalid userID.');
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    const personal = parseJsonField<Record<string, unknown>>(request.body.personal, {});
+    const official = parseJsonField<Record<string, unknown>>(request.body.official, {});
+    const kyc = parseJsonField<Record<string, unknown>>(request.body.kyc, {});
+
+    const firstName = String(personal.firstName ?? '').trim();
+    let lastName = String(personal.lastName ?? '').trim();
+    if (!firstName) {
+      throw AppError.validation('First name is required.');
+    }
+    if (!lastName) lastName = '.';
+
+    const namePrefix = String(personal.namePrefix ?? '').trim();
+    const fullName =
+      String(personal.fullName ?? '').trim() ||
+      [namePrefix, firstName, String(personal.middleName ?? '').trim(), lastName === '.' ? '' : lastName]
+        .filter(Boolean)
+        .join(' ');
+    const phoneNumber = String(personal.phoneNumber ?? '').trim();
+    await assertPhoneAvailable(phoneNumber, userID);
+    const branchID = intOrNull(personal.branchID ?? official.branchID);
+    const staffMeta = emptyToNull(personal.staffMeta ?? official.staffMeta);
+    const password = String(personal.password ?? '').trim();
+    const emailID = String(personal.emailID ?? '').trim();
+
+    const files = (request.files as Express.Multer.File[] | undefined) ?? [];
+    const fileMap = new Map(files.map((file) => [file.fieldname, `/uploads/employees/${file.filename}`]));
+    const photo =
+      fileMap.get('employeePhoto') ?? emptyToNull(personal.employeePhoto);
+
+    await conn.beginTransaction();
+
+    await conn.query(
+      `UPDATE tblUser SET
+         Email = COALESCE(?, Email),
+         FullName = ?,
+         PhoneNumber = ?,
+         employeePhoto = COALESCE(?, employeePhoto),
+         firstName = ?,
+         middleName = ?,
+         lastName = ?,
+         fatherName = ?,
+         dateOfBirth = ?,
+         gender = ?,
+         alternatePhoneNumber = ?,
+         emailID = ?,
+         addressLine1 = ?,
+         addressLine2 = ?,
+         country = ?,
+         state = ?,
+         district = ?,
+         city = ?,
+         pincode = ?,
+         branchID = ?,
+         staff_meta = ?
+       WHERE UserId = ? AND Role = 'Employee'`,
+      [
+        emptyToNull(emailID),
+        fullName,
+        emptyToNull(phoneNumber),
+        photo,
+        firstName,
+        emptyToNull(personal.middleName),
+        lastName,
+        emptyToNull(personal.fatherName),
+        emptyToNull(personal.dateOfBirth),
+        emptyToNull(personal.gender),
+        emptyToNull(personal.alternatePhoneNumber),
+        emptyToNull(emailID),
+        emptyToNull(personal.addressLine1),
+        emptyToNull(personal.addressLine2),
+        emptyToNull(personal.country),
+        emptyToNull(personal.state),
+        emptyToNull(personal.district),
+        emptyToNull(personal.city),
+        emptyToNull(personal.pincode),
+        branchID,
+        staffMeta,
+        userID,
+      ]
+    );
+
+    const basicSalary = numOrNull(official.basicSalary) ?? 0;
+    const hra = numOrNull(official.hra) ?? 0;
+    const allowances = numOrNull(official.allowances) ?? 0;
+    const pfDeduction = numOrNull(official.pfDeduction) ?? 0;
+    const esiDeduction = numOrNull(official.esiDeduction) ?? 0;
+    const otherDeductions = numOrNull(official.otherDeductions) ?? 0;
+    const grossSalary = basicSalary + hra + allowances;
+    const netSalary = grossSalary - pfDeduction - esiDeduction - otherDeductions;
+
+    const [officialRows] = await conn.query<RowDataPacket[]>(
+      `SELECT userOfficialDetailsID FROM tblUserOfficialDetails WHERE userID = ? LIMIT 1`,
+      [userID]
+    );
+
+    const officialPayload = [
+      emptyToNull(official.employeeID),
+      fullName,
+      emptyToNull(official.companyName),
+      emptyToNull(official.branch),
+      emptyToNull(official.department),
+      emptyToNull(official.designation),
+      emptyToNull(official.joiningDate),
+      emptyToNull(official.employeeStatus) ?? 'Active',
+      basicSalary,
+      hra,
+      allowances,
+      grossSalary,
+      pfDeduction,
+      esiDeduction,
+      otherDeductions,
+      netSalary,
+    ];
+
+    if (officialRows[0]) {
+      await conn.query(
+        `UPDATE tblUserOfficialDetails SET
+           employeeID = COALESCE(?, employeeID),
+           employeeName = ?,
+           companyName = ?,
+           branch = ?,
+           department = ?,
+           designation = ?,
+           joiningDate = ?,
+           employeeStatus = ?,
+           basicSalary = ?,
+           hra = ?,
+           allowances = ?,
+           grossSalary = ?,
+           pfDeduction = ?,
+           esiDeduction = ?,
+           otherDeductions = ?,
+           netSalary = ?
+         WHERE userID = ?`,
+        [...officialPayload, userID]
+      );
+    } else {
+      await conn.query(
+        `INSERT INTO tblUserOfficialDetails (
+           userID, employeeID, employeeName, companyName, branch, department, designation,
+           joiningDate, employeeStatus, basicSalary, hra, allowances, grossSalary,
+           pfDeduction, esiDeduction, otherDeductions, netSalary
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [userID, ...officialPayload]
+      );
+    }
+
+    const panNumber = emptyToNull(kyc.panNumber);
+    const [kycRows] = await conn.query<RowDataPacket[]>(
+      `SELECT userKycDetailsID FROM tblUserKycDetails WHERE userID = ? LIMIT 1`,
+      [userID]
+    );
+    if (kycRows[0]) {
+      await conn.query(`UPDATE tblUserKycDetails SET panNumber = ? WHERE userID = ?`, [
+        panNumber,
+        userID,
+      ]);
+    } else {
+      await conn.query(
+        `INSERT INTO tblUserKycDetails (userID, panNumber, aadhaarVerificationStatus, panVerificationStatus)
+         VALUES (?, ?, 'Pending', 'Pending')`,
+        [userID, panNumber]
+      );
+    }
+
+    await upsertUserPassword(conn, userID, password);
+    await conn.commit();
+    const employee = await loadEmployee(userID);
+    sendSuccess(response, { userID, employee }, 'Employee updated successfully');
+  } catch (error: unknown) {
+    await conn.rollback();
+    if (error instanceof AppError) throw error;
+    console.error('Employee update error:', error);
+    throw AppError.server('Unable to update employee.');
+  } finally {
+    conn.release();
+  }
+});
+
+router.patch('/:userID/activate', async (request, response, next) => {
+  try {
+    const userID = Number(request.params.userID);
+    if (!Number.isInteger(userID) || userID < 1) {
+      throw AppError.invalid('Invalid userID.');
+    }
+    await pool.query(`UPDATE tblUser SET IsActive = 1 WHERE UserId = ? AND Role = 'Employee'`, [
+      userID,
+    ]);
+    await pool.query(
+      `UPDATE tblUserOfficialDetails SET employeeStatus = 'Active' WHERE userID = ?`,
+      [userID]
+    );
+    sendSuccess(response, { userID, employeeStatus: 'Active' }, 'Employee activated');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/:userID/deactivate', async (request, response, next) => {
+  try {
+    const userID = Number(request.params.userID);
+    if (!Number.isInteger(userID) || userID < 1) {
+      throw AppError.invalid('Invalid userID.');
+    }
+    await pool.query(`UPDATE tblUser SET IsActive = 0 WHERE UserId = ? AND Role = 'Employee'`, [
+      userID,
+    ]);
+    await pool.query(
+      `UPDATE tblUserOfficialDetails SET employeeStatus = 'Inactive' WHERE userID = ?`,
+      [userID]
+    );
+    sendSuccess(response, { userID, employeeStatus: 'Inactive' }, 'Employee deactivated');
+  } catch (error) {
+    next(error);
   }
 });
 

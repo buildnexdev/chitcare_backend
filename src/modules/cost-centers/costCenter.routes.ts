@@ -113,6 +113,8 @@ const mapRow = (row: RowDataPacket) => {
     defaultAccountId: row.default_account_id ? Number(row.default_account_id) : null,
     defaultAccountName: row.default_account_name ?? null,
     defaultAccountCode: row.default_account_code ?? null,
+    costCategoryId: row.cost_category_id ? Number(row.cost_category_id) : null,
+    costCategoryName: row.cost_category_name ?? null,
     costCategoryApplicable: Boolean(row.cost_category_applicable),
     budgetApplicable: Boolean(row.budget_applicable),
     budgetPeriod: row.budget_period ?? null,
@@ -151,6 +153,7 @@ const detailSelect = `
   ag.group_name AS default_account_group_name,
   a.account_name AS default_account_name,
   a.account_code AS default_account_code,
+  cc.category_name AS cost_category_name,
   0 AS actual_expense
 `;
 
@@ -163,16 +166,21 @@ const detailJoins = `
   LEFT JOIN tblUser rp ON rp.UserId = c.responsible_person_id
   LEFT JOIN tblAccountGroup ag ON ag.group_id = c.default_account_group_id
   LEFT JOIN tblAccount a ON a.account_id = c.default_account_id
+  LEFT JOIN tblCostCategory cc ON cc.category_id = c.cost_category_id
 `;
 
 const validatePayload = async (body: Record<string, unknown>, existing?: RowDataPacket) => {
   const costCenterName = emptyToNull(body.costCenterName);
-  const costCenterType = emptyToNull(body.costCenterType) ?? existing?.cost_center_type;
-  const companyName = emptyToNull(body.companyName) ?? existing?.company_name;
+  const costCenterType =
+    emptyToNull(body.costCenterType) ?? existing?.cost_center_type ?? 'Other';
+  const companyName = emptyToNull(body.companyName) ?? existing?.company_name ?? COMPANIES[0];
   const costCenterNature =
     emptyToNull(body.costCenterNature) ?? existing?.cost_center_nature ?? 'Both';
   const status = emptyToNull(body.status) ?? existing?.status ?? 'Active';
-  const effectiveFrom = emptyToNull(body.effectiveFrom) ?? existing?.effective_from;
+  const effectiveFrom =
+    emptyToNull(body.effectiveFrom) ??
+    existing?.effective_from ??
+    new Date().toISOString().slice(0, 10);
   const budgetApplicable = boolToTiny(
     body.budgetApplicable,
     existing ? Boolean(existing.budget_applicable) : false
@@ -183,22 +191,25 @@ const validatePayload = async (body: Record<string, unknown>, existing?: RowData
   if (!costCenterName) {
     throw AppError.validation('Cost center name is required.');
   }
-  if (!costCenterType || !COST_CENTER_TYPES.includes(costCenterType as (typeof COST_CENTER_TYPES)[number])) {
+  if (!COST_CENTER_TYPES.includes(costCenterType as (typeof COST_CENTER_TYPES)[number])) {
     throw AppError.validation('Valid cost center type is required.');
   }
   if (!companyName) {
     throw AppError.validation('Company is required.');
   }
-  if (!effectiveFrom) {
-    throw AppError.validation('Effective from date is required.');
-  }
   if (!COST_CENTER_NATURES.includes(costCenterNature as (typeof COST_CENTER_NATURES)[number])) {
     throw AppError.validation('Invalid cost center nature.');
   }
-  if (costCenterType === 'Branch' && !branchId && !existing?.branch_id) {
+  const explicitType = emptyToNull(body.costCenterType) !== null;
+  if (explicitType && costCenterType === 'Branch' && !branchId && !existing?.branch_id) {
     throw AppError.validation('Branch is required when cost center type is Branch.');
   }
-  if (costCenterType === 'Department' && !departmentId && !existing?.department_id) {
+  if (
+    explicitType &&
+    costCenterType === 'Department' &&
+    !departmentId &&
+    !existing?.department_id
+  ) {
     throw AppError.validation('Department is required when cost center type is Department.');
   }
   if (budgetApplicable) {
@@ -223,8 +234,34 @@ const validatePayload = async (body: Record<string, unknown>, existing?: RowData
     }
   }
 
-  const defaultAccountGroupId = intOrNull(body.defaultAccountGroupId);
-  const defaultAccountId = intOrNull(body.defaultAccountId);
+  const costCategoryId =
+    body.costCategoryId === undefined
+      ? existing?.cost_category_id
+        ? Number(existing.cost_category_id)
+        : null
+      : intOrNull(body.costCategoryId);
+  if (costCategoryId) {
+    const [categoryRows] = await pool.query<RowDataPacket[]>(
+      `SELECT category_id FROM tblCostCategory WHERE category_id = ? LIMIT 1`,
+      [costCategoryId]
+    );
+    if (!categoryRows[0]) {
+      throw AppError.validation('Cost category not found.');
+    }
+  }
+
+  let defaultAccountGroupId =
+    body.defaultAccountGroupId === undefined
+      ? existing?.default_account_group_id
+        ? Number(existing.default_account_group_id)
+        : null
+      : intOrNull(body.defaultAccountGroupId);
+  let defaultAccountId =
+    body.defaultAccountId === undefined
+      ? existing?.default_account_id
+        ? Number(existing.default_account_id)
+        : null
+      : intOrNull(body.defaultAccountId);
   if (defaultAccountId) {
     const [accountRows] = await pool.query<RowDataPacket[]>(
       `SELECT account_id, account_group_id FROM tblAccount WHERE account_id = ? LIMIT 1`,
@@ -236,6 +273,11 @@ const validatePayload = async (body: Record<string, unknown>, existing?: RowData
     if (defaultAccountGroupId && Number(accountRows[0].account_group_id) !== defaultAccountGroupId) {
       throw AppError.validation('Default account must belong to the selected account group.');
     }
+    if (!defaultAccountGroupId) {
+      defaultAccountGroupId = Number(accountRows[0].account_group_id);
+    }
+  } else {
+    defaultAccountId = null;
   }
 
   return {
@@ -252,6 +294,7 @@ const validatePayload = async (body: Record<string, unknown>, existing?: RowData
     parentCostCenterId,
     defaultAccountGroupId,
     defaultAccountId,
+    costCategoryId,
   };
 };
 
@@ -284,6 +327,13 @@ router.get(
         ? request.query.budgetApplicable.trim()
         : '';
     const status = typeof request.query.status === 'string' ? request.query.status.trim() : '';
+    const accountSearch =
+      typeof request.query.accountSearch === 'string'
+        ? request.query.accountSearch.trim()
+        : typeof request.query.account === 'string'
+          ? request.query.account.trim()
+          : '';
+    const costCategoryId = intOrNull(request.query.costCategoryId);
     const page = Math.max(1, Number(request.query.page ?? 1) || 1);
     const pageSize = Math.min(200, Math.max(1, Number(request.query.pageSize ?? 50) || 50));
     const offset = (page - 1) * pageSize;
@@ -330,6 +380,15 @@ router.get(
     if (status) {
       filters.push('c.status = ?');
       params.push(status);
+    }
+    if (accountSearch) {
+      filters.push(`(a.account_name LIKE ? OR a.account_code LIKE ?)`);
+      const accountLike = `%${accountSearch}%`;
+      params.push(accountLike, accountLike);
+    }
+    if (costCategoryId) {
+      filters.push('c.cost_category_id = ?');
+      params.push(costCategoryId);
     }
 
     const where = filters.join(' AND ');
@@ -456,17 +515,25 @@ router.post(
         throw AppError.exists('Cost center code already exists.');
       }
 
+      const [nameDup] = await connection.query<RowDataPacket[]>(
+        `SELECT cost_center_id FROM tblCostCenter WHERE LOWER(cost_center_name) = LOWER(?) LIMIT 1`,
+        [validated.costCenterName]
+      );
+      if (nameDup[0]) {
+        throw AppError.exists('Cost center name already exists.');
+      }
+
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblCostCenter (
            cost_center_code, cost_center_name, short_name, cost_center_type, parent_cost_center_id,
            description, effective_from, effective_to, company_name, branch_id, department_id,
            reporting_manager_id, responsible_person_id, cost_center_nature,
-           default_account_group_id, default_account_id, cost_category_applicable,
+           default_account_group_id, default_account_id, cost_category_id, cost_category_applicable,
            budget_applicable, budget_period, budget_amount, allow_budget_exceed,
            budget_exceed_limit_percent, allow_transaction_posting, require_approval,
            require_remarks, require_supporting_documents, include_in_mis_reports,
            display_order, is_system_cost_center, status, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           costCenterCode,
           validated.costCenterName,
@@ -484,6 +551,7 @@ router.post(
           validated.costCenterNature,
           validated.defaultAccountGroupId,
           validated.defaultAccountId,
+          validated.costCategoryId,
           boolToTiny(body.costCategoryApplicable, true),
           validated.budgetApplicable,
           emptyToNull(body.budgetPeriod),
@@ -557,6 +625,15 @@ router.put(
       }
     }
 
+    const [nameDup] = await pool.query<RowDataPacket[]>(
+      `SELECT cost_center_id FROM tblCostCenter
+       WHERE LOWER(cost_center_name) = LOWER(?) AND cost_center_id <> ? LIMIT 1`,
+      [validated.costCenterName, costCenterId]
+    );
+    if (nameDup[0]) {
+      throw AppError.exists('Cost center name already exists.');
+    }
+
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
@@ -578,6 +655,7 @@ router.put(
              cost_center_nature = ?,
              default_account_group_id = ?,
              default_account_id = ?,
+             cost_category_id = ?,
              cost_category_applicable = ?,
              budget_applicable = ?,
              budget_period = ?,
@@ -610,6 +688,7 @@ router.put(
           validated.costCenterNature,
           validated.defaultAccountGroupId,
           validated.defaultAccountId,
+          validated.costCategoryId,
           boolToTiny(body.costCategoryApplicable, true),
           validated.budgetApplicable,
           emptyToNull(body.budgetPeriod) ?? existing.budget_period,
@@ -702,6 +781,150 @@ router.patch(
         { costCenterId, status: nextStatus },
         nextStatus === 'Inactive' ? 'Cost center deactivated' : 'Cost center activated'
       );
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.patch(
+  '/:costCenterId/deactivate',
+  asyncHandler(async (request, response) => {
+    const costCenterId = Number(request.params.costCenterId);
+    if (!Number.isInteger(costCenterId) || costCenterId < 1) {
+      throw AppError.invalid('Invalid costCenterId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT cost_center_id, status, is_system_cost_center FROM tblCostCenter
+       WHERE cost_center_id = ? LIMIT 1`,
+      [costCenterId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Cost center not found.');
+    }
+    if (Boolean(rows[0].is_system_cost_center)) {
+      throw AppError.validation('System cost centers cannot be deactivated.');
+    }
+
+    const [childRows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM tblCostCenter
+       WHERE parent_cost_center_id = ? AND status = 'Active'`,
+      [costCenterId]
+    );
+    if (Number(childRows[0]?.total ?? 0) > 0) {
+      throw AppError.validation(
+        'Deactivate or reassign child cost centers before deactivating this cost center.'
+      );
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(
+        `UPDATE tblCostCenter SET status = 'Inactive', updated_at = CURRENT_TIMESTAMP WHERE cost_center_id = ?`,
+        [costCenterId]
+      );
+      await writeStatusHistory(
+        connection,
+        costCenterId,
+        rows[0].status,
+        'Inactive',
+        request.user?.userId ?? null,
+        'Cost center deactivated'
+      );
+      await connection.commit();
+      sendSuccess(response, { costCenterId, status: 'Inactive' }, 'Cost center deactivated');
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.patch(
+  '/:costCenterId/activate',
+  asyncHandler(async (request, response) => {
+    const costCenterId = Number(request.params.costCenterId);
+    if (!Number.isInteger(costCenterId) || costCenterId < 1) {
+      throw AppError.invalid('Invalid costCenterId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT cost_center_id, status FROM tblCostCenter WHERE cost_center_id = ? LIMIT 1`,
+      [costCenterId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Cost center not found.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(
+        `UPDATE tblCostCenter SET status = 'Active', updated_at = CURRENT_TIMESTAMP WHERE cost_center_id = ?`,
+        [costCenterId]
+      );
+      await writeStatusHistory(
+        connection,
+        costCenterId,
+        rows[0].status,
+        'Active',
+        request.user?.userId ?? null,
+        'Cost center activated'
+      );
+      await connection.commit();
+      sendSuccess(response, { costCenterId, status: 'Active' }, 'Cost center activated');
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.delete(
+  '/:costCenterId',
+  asyncHandler(async (request, response) => {
+    const costCenterId = Number(request.params.costCenterId);
+    if (!Number.isInteger(costCenterId) || costCenterId < 1) {
+      throw AppError.invalid('Invalid costCenterId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT cost_center_id, is_system_cost_center FROM tblCostCenter WHERE cost_center_id = ? LIMIT 1`,
+      [costCenterId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Cost center not found.');
+    }
+    if (Boolean(rows[0].is_system_cost_center)) {
+      throw AppError.validation('System cost centers cannot be deleted.');
+    }
+
+    const [childRows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM tblCostCenter WHERE parent_cost_center_id = ?`,
+      [costCenterId]
+    );
+    if (Number(childRows[0]?.total ?? 0) > 0) {
+      throw AppError.validation('Delete or reassign child cost centers before deleting.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(`DELETE FROM tblCostCenterStatusHistory WHERE cost_center_id = ?`, [
+        costCenterId,
+      ]);
+      await connection.query(`DELETE FROM tblCostCenter WHERE cost_center_id = ?`, [costCenterId]);
+      await connection.commit();
+      sendSuccess(response, { costCenterId }, 'Cost center deleted');
     } catch (error) {
       await connection.rollback();
       throw error;

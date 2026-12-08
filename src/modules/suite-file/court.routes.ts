@@ -228,9 +228,12 @@ router.post(
     const courtName = emptyToNull(body.courtName);
     const courtShort = emptyToNull(body.courtShort);
     const branchId = intOrNull(body.branchId);
+    const cityName = emptyToNull(body.cityName);
 
-    if (!courtName || !courtShort || !branchId) {
-      throw AppError.validation('Court name, short name, and branch are required.');
+    if (!courtName || !courtShort || !branchId || !cityName) {
+      throw AppError.validation(
+        'Court name, short name, branch, and city name are required.'
+      );
     }
 
     await assertBranch(branchId);
@@ -242,7 +245,6 @@ router.post(
       const courtCode =
         emptyToNull(body.courtCode) ?? (await generateCourtCode(connection));
       const cityId = intOrNull(body.cityId);
-      const cityName = emptyToNull(body.cityName);
 
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblCourt (
@@ -290,9 +292,12 @@ router.put(
     const courtName = emptyToNull(body.courtName);
     const courtShort = emptyToNull(body.courtShort);
     const branchId = intOrNull(body.branchId);
+    const cityName = emptyToNull(body.cityName);
 
-    if (!courtName || !courtShort || !branchId) {
-      throw AppError.validation('Court name, short name, and branch are required.');
+    if (!courtName || !courtShort || !branchId || !cityName) {
+      throw AppError.validation(
+        'Court name, short name, branch, and city name are required.'
+      );
     }
 
     await assertBranch(branchId);
@@ -318,7 +323,7 @@ router.put(
           courtShort,
           branchId,
           intOrNull(body.cityId),
-          emptyToNull(body.cityName),
+          cityName,
           parseStatus(body.status, 'Active'),
           courtId,
         ]

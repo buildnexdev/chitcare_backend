@@ -156,7 +156,11 @@ router.get(
         branchMailId: row.branchMailId,
         branchAddressLine1: row.branchAddressLine1,
         branchAddressLine2: row.branchAddressLine2,
+        branchAddressLine3: row.branchAddressLine3 ?? null,
         branchPincode: row.branchPincode,
+        branchDistrict: row.branchDistrict ?? null,
+        branchAccount: row.branchAccount ?? null,
+        bankAccount: row.bankAccount ?? null,
         branchCity: row.branchCity,
         branchState: row.branchState,
         branchCountry: row.branchCountry,
@@ -200,9 +204,10 @@ router.post(
       const [result] = await pool.query<ResultSetHeader>(
         `INSERT INTO tblBranch (
            branchCode, branchName, branchPhoneNumber, branchMailId,
-           branchAddressLine1, branchAddressLine2, branchPincode,
-           branchCity, branchState, branchCountry, branchManagerID, isActive, isPublish
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           branchAddressLine1, branchAddressLine2, branchAddressLine3, branchPincode,
+           branchCity, branchState, branchCountry, branchDistrict, branchAccount, bankAccount,
+           branchManagerID, isActive, isPublish
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           branchCode,
           branchName,
@@ -210,10 +215,14 @@ router.post(
           emptyToNull(body.branchMailId),
           emptyToNull(body.branchAddressLine1),
           emptyToNull(body.branchAddressLine2),
+          emptyToNull(body.branchAddressLine3),
           emptyToNull(body.branchPincode),
           emptyToNull(body.branchCity),
           emptyToNull(body.branchState),
           emptyToNull(body.branchCountry) ?? 'India',
+          emptyToNull(body.branchDistrict),
+          emptyToNull(body.branchAccount),
+          emptyToNull(body.bankAccount),
           numOrNull(body.branchManagerID),
           boolToTiny(body.isActive, true),
           boolToTiny(body.isPublish, false),
@@ -250,8 +259,9 @@ router.put(
       const [result] = await pool.query<ResultSetHeader>(
         `UPDATE tblBranch
          SET branchCode = ?, branchName = ?, branchPhoneNumber = ?, branchMailId = ?,
-             branchAddressLine1 = ?, branchAddressLine2 = ?, branchPincode = ?,
-             branchCity = ?, branchState = ?, branchCountry = ?, branchManagerID = ?,
+             branchAddressLine1 = ?, branchAddressLine2 = ?, branchAddressLine3 = ?, branchPincode = ?,
+             branchCity = ?, branchState = ?, branchCountry = ?, branchDistrict = ?,
+             branchAccount = ?, bankAccount = ?, branchManagerID = ?,
              isActive = ?, isPublish = ?, updatedAt = CURRENT_TIMESTAMP
          WHERE branchID = ?`,
         [
@@ -261,10 +271,14 @@ router.put(
           emptyToNull(body.branchMailId),
           emptyToNull(body.branchAddressLine1),
           emptyToNull(body.branchAddressLine2),
+          emptyToNull(body.branchAddressLine3),
           emptyToNull(body.branchPincode),
           emptyToNull(body.branchCity),
           emptyToNull(body.branchState),
           emptyToNull(body.branchCountry) ?? 'India',
+          emptyToNull(body.branchDistrict),
+          emptyToNull(body.branchAccount),
+          emptyToNull(body.bankAccount),
           numOrNull(body.branchManagerID),
           boolToTiny(body.isActive, true),
           boolToTiny(body.isPublish, false),

@@ -278,6 +278,48 @@ router.put(
   })
 );
 
+router.post(
+  '/monthly',
+  asyncHandler(async (request, response) => {
+    const body = request.body ?? {};
+    const branchId = intOrNull(body.branchId);
+    const month = intOrNull(body.month);
+    const year = intOrNull(body.year);
+    const postingTypeRaw = String(body.postingType ?? '').trim();
+    const postingType =
+      postingTypeRaw === 'PettyCash' || postingTypeRaw === 'Auction'
+        ? postingTypeRaw
+        : null;
+
+    if (!branchId || !month || month < 1 || month > 12 || !year || !postingType) {
+      throw AppError.validation('Branch, month, year, and posting type are required.');
+    }
+
+    const authUser = (request as { user?: { userId?: number } }).user;
+    const createdBy = authUser?.userId ? Number(authUser.userId) : null;
+
+    const [result] = await pool.query<ResultSetHeader>(
+      `INSERT INTO tblMonthlyAccountsPosting
+         (branch_id, month, year, posting_type, status, posted_at, created_by)
+       VALUES (?, ?, ?, ?, 'Posted', CURRENT_TIMESTAMP, ?)`,
+      [branchId, month, year, postingType, createdBy]
+    );
+
+    sendSuccess(
+      response,
+      {
+        postingId: Number(result.insertId),
+        branchId,
+        month,
+        year,
+        postingType,
+        status: 'Posted',
+      },
+      'Monthly accounts posting completed successfully.'
+    );
+  })
+);
+
 router.patch(
   '/:postingId/deactivate',
   asyncHandler(async (request, response) => {

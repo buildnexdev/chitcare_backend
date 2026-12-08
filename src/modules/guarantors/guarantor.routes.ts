@@ -49,23 +49,56 @@ const generateGuarantorCode = async (connection: PoolConnection) => {
   return `GR-${year}-${String(next).padStart(4, '0')}`;
 };
 
-const mapListRow = (row: RowDataPacket) => ({
-  guarantorId: Number(row.guarantor_id),
-  guarantorCode: row.guarantor_code,
-  guarantorName: row.guarantor_name,
-  guarantorType: row.guarantor_type,
-  mobileNumber: row.mobile_number,
-  branchId: row.branch_id ? Number(row.branch_id) : null,
-  branchName: row.branch_name ?? null,
-  branchCode: row.branch_code ?? null,
-  panMasked: maskPan(null, row.pan_last4),
-  kycStatus: row.kyc_status ?? 'Pending',
-  verificationStatus: row.verification_status ?? 'Pending',
-  linkedMembers: Number(row.linked_members ?? 0),
-  activeGuarantees: Number(row.active_guarantees ?? 0),
-  totalGuaranteeAmount: Number(row.total_guarantee_amount ?? 0),
-  guarantorStatus: row.guarantor_status,
-});
+const META_START = '---GUARANTOR_META---';
+const META_END = '---END_GUARANTOR_META---';
+
+const parseGuarantorMeta = (remarks: unknown) => {
+  const raw = typeof remarks === 'string' ? remarks : '';
+  const start = raw.indexOf(META_START);
+  const end = raw.indexOf(META_END);
+  if (start < 0 || end < 0 || end <= start) return {} as Record<string, unknown>;
+  try {
+    return JSON.parse(raw.slice(start + META_START.length, end).trim()) as Record<string, unknown>;
+  } catch {
+    return {} as Record<string, unknown>;
+  }
+};
+
+const activityFromMeta = (meta: Record<string, unknown>) => {
+  const flags: string[] = [];
+  if (meta.introducedAsMember) flags.push('M');
+  if (meta.introducedAsGuarantor) flags.push('G');
+  if (meta.introducedAsAgent) flags.push('A');
+  if (meta.introducedAsStaff) flags.push('S');
+  if (!flags.length && meta.introducedAsAll) return 'M, G, A, S';
+  return flags.join(', ') || 'G';
+};
+
+const mapListRow = (row: RowDataPacket) => {
+  const meta = parseGuarantorMeta(row.remarks);
+  return {
+    guarantorId: Number(row.guarantor_id),
+    guarantorCode: row.guarantor_code,
+    guarantorName: row.guarantor_name,
+    guarantorType: row.guarantor_type,
+    mobileNumber: row.mobile_number,
+    fatherHusbandName: row.father_husband_name ?? null,
+    place: row.place_city ?? row.city ?? null,
+    branchId: row.branch_id ? Number(row.branch_id) : null,
+    branchName: row.branch_name ?? null,
+    branchCode: row.branch_code ?? null,
+    panMasked: maskPan(null, row.pan_last4),
+    kycStatus: row.kyc_status ?? 'Pending',
+    verificationStatus: row.verification_status ?? 'Pending',
+    linkedMembers: Number(row.linked_members ?? 0),
+    activeGuarantees: Number(row.active_guarantees ?? 0),
+    totalGuaranteeAmount: Number(row.total_guarantee_amount ?? 0),
+    guarantorStatus: row.guarantor_status,
+    createdAt: row.created_at ?? null,
+    activity: activityFromMeta(meta),
+    remarks: row.remarks ?? null,
+  };
+};
 
 const mapMapping = (row: RowDataPacket) => ({
   mappingId: Number(row.mapping_id),
@@ -296,6 +329,10 @@ router.get(
       typeof request.query.guaranteeStatus === 'string'
         ? request.query.guaranteeStatus.trim()
         : '';
+    const createdFrom =
+      typeof request.query.createdFrom === 'string' ? request.query.createdFrom.trim() : '';
+    const createdTo =
+      typeof request.query.createdTo === 'string' ? request.query.createdTo.trim() : '';
     const page = Math.max(1, Number(request.query.page ?? 1) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
@@ -305,10 +342,10 @@ router.get(
 
     if (search) {
       filters.push(
-        `(g.guarantor_code LIKE ? OR g.guarantor_name LIKE ? OR g.mobile_number LIKE ? OR g.email LIKE ?)`
+        `(g.guarantor_code LIKE ? OR g.guarantor_name LIKE ? OR g.mobile_number LIKE ? OR g.email LIKE ? OR g.father_husband_name LIKE ?)`
       );
       const like = `%${search}%`;
-      params.push(like, like, like, like);
+      params.push(like, like, like, like, like);
     }
     if (branchId) {
       filters.push('g.branch_id = ?');
@@ -344,6 +381,14 @@ router.get(
       );
       params.push(guaranteeStatus);
     }
+    if (createdFrom) {
+      filters.push('DATE(g.created_at) >= ?');
+      params.push(createdFrom);
+    }
+    if (createdTo) {
+      filters.push('DATE(g.created_at) <= ?');
+      params.push(createdTo);
+    }
 
     const where = filters.join(' AND ');
     const [countRows] = await pool.query<RowDataPacket[]>(
@@ -361,6 +406,7 @@ router.get(
          b.branchCode AS branch_code,
          COALESCE(k.kyc_status, 'Pending') AS kyc_status,
          k.pan_last4,
+         addr.city AS place_city,
          (
            SELECT COUNT(DISTINCT m.member_id)
            FROM tblGuarantorMemberMapping m
@@ -379,6 +425,7 @@ router.get(
        FROM tblGuarantor g
        LEFT JOIN tblBranch b ON b.branchID = g.branch_id
        LEFT JOIN tblGuarantorKyc k ON k.guarantor_id = g.guarantor_id
+       LEFT JOIN tblGuarantorAddress addr ON addr.guarantor_id = g.guarantor_id
        WHERE ${where}
        ORDER BY g.updated_at DESC
        LIMIT ? OFFSET ?`,
@@ -518,6 +565,7 @@ router.get(
       verifiedByName: row.verified_by_name ?? null,
       verificationDate: row.verification_date,
       verificationRemarks: row.verification_remarks,
+      remarks: row.remarks ?? null,
       address: {
         addressLine1: row.address_line1 ?? '',
         addressLine2: row.address_line2 ?? null,
@@ -616,6 +664,16 @@ router.post(
         throw AppError.exists('Guarantor code already exists.');
       }
 
+      const [dupMobile] = await connection.query<RowDataPacket[]>(
+        `SELECT guarantor_id FROM tblGuarantor
+         WHERE mobile_number = ? AND guarantor_status <> 'Deleted'
+         LIMIT 1`,
+        [mobileNumber]
+      );
+      if (dupMobile[0]) {
+        throw AppError.exists('A guarantor with this mobile number already exists.');
+      }
+
       const verificationStatus = emptyToNull(body.verificationStatus) ?? 'Pending';
       const guarantorStatus = emptyToNull(body.guarantorStatus) ?? 'Active';
 
@@ -624,8 +682,8 @@ router.post(
            guarantor_code, guarantor_type, guarantor_name, father_husband_name, gender, date_of_birth,
            marital_status, occupation, mobile_number, alternate_mobile, email, photo_file_name,
            branch_id, guarantor_status, verification_status, verified_by, verification_date,
-           verification_remarks, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           verification_remarks, remarks, created_by
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           guarantorCode,
           emptyToNull(body.guarantorType) ?? 'Individual',
@@ -645,6 +703,7 @@ router.post(
           intOrNull(body.verifiedBy),
           dateOrNull(body.verificationDate),
           emptyToNull(body.verificationRemarks),
+          emptyToNull(body.remarks),
           request.user?.userId ?? null,
         ]
       );
@@ -739,6 +798,7 @@ router.put(
              verified_by = ?,
              verification_date = ?,
              verification_remarks = ?,
+             remarks = ?,
              updated_at = CURRENT_TIMESTAMP
          WHERE guarantor_id = ?`,
         [
@@ -759,6 +819,7 @@ router.put(
           intOrNull(body.verifiedBy),
           dateOrNull(body.verificationDate),
           emptyToNull(body.verificationRemarks),
+          emptyToNull(body.remarks),
           guarantorId,
         ]
       );
@@ -989,6 +1050,50 @@ router.delete(
     }
 
     sendSuccess(response, { mappingId, guarantorId }, 'Guarantor mapping removed');
+  })
+);
+
+router.patch(
+  '/:guarantorId/activate',
+  asyncHandler(async (request, response) => {
+    const guarantorId = Number(request.params.guarantorId);
+    if (!Number.isInteger(guarantorId) || guarantorId < 1) {
+      throw AppError.invalid('Invalid guarantorId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT guarantor_id, guarantor_status FROM tblGuarantor WHERE guarantor_id = ? LIMIT 1`,
+      [guarantorId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Guarantor not found.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(
+        `UPDATE tblGuarantor
+         SET guarantor_status = 'Active', updated_at = CURRENT_TIMESTAMP
+         WHERE guarantor_id = ?`,
+        [guarantorId]
+      );
+      await writeStatusHistory(
+        connection,
+        guarantorId,
+        rows[0].guarantor_status,
+        'Active',
+        request.user?.userId ?? null,
+        'Guarantor activated'
+      );
+      await connection.commit();
+      sendSuccess(response, { guarantorId, guarantorStatus: 'Active' }, 'Guarantor activated');
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
   })
 );
 

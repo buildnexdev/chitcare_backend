@@ -293,35 +293,63 @@ const upsertAllocations = async (
 };
 
 const validatePayload = async (body: Record<string, unknown>, existing?: RowDataPacket) => {
-  const budgetName = emptyToNull(body.budgetName);
-  const financialYearId = intOrNull(body.financialYearId) ?? existing?.financial_year_id;
-  const budgetPeriod = emptyToNull(body.budgetPeriod) ?? existing?.budget_period;
-  const budgetType = emptyToNull(body.budgetType) ?? existing?.budget_type;
   const branchId = intOrNull(body.branchId) ?? existing?.branch_id;
-  const accountGroupId = intOrNull(body.accountGroupId) ?? existing?.account_group_id;
   const ledgerAccountId = intOrNull(body.ledgerAccountId) ?? existing?.ledger_account_id;
-  const status = emptyToNull(body.status) ?? existing?.status ?? 'Draft';
+  if (!branchId) throw AppError.validation('Branch is required.');
+  if (!ledgerAccountId) throw AppError.validation('Ledger account / Account name is required.');
+
+  const [accountRows] = await pool.query<RowDataPacket[]>(
+    `SELECT account_id, account_name, account_group_id, status
+     FROM tblAccount WHERE account_id = ? LIMIT 1`,
+    [ledgerAccountId]
+  );
+  if (!accountRows[0]) {
+    throw AppError.validation('Ledger account not found.');
+  }
+  if (accountRows[0].status !== 'Active' && !existing) {
+    throw AppError.validation('Only active ledger accounts can be selected.');
+  }
+
+  let financialYearId = intOrNull(body.financialYearId) ?? existing?.financial_year_id;
+  if (!financialYearId) {
+    const [fyRows] = await pool.query<RowDataPacket[]>(
+      `SELECT financial_year_id FROM tblFinancialYear
+       WHERE status = 'Active' ORDER BY financial_year_id DESC LIMIT 1`
+    );
+    financialYearId = fyRows[0] ? Number(fyRows[0].financial_year_id) : null;
+  }
+  if (!financialYearId) throw AppError.validation('Financial year is required.');
+
+  const accountGroupId =
+    intOrNull(body.accountGroupId) ??
+    Number(accountRows[0].account_group_id) ??
+    existing?.account_group_id;
+  if (!accountGroupId) throw AppError.validation('Account group is required.');
+
+  const budgetName =
+    emptyToNull(body.budgetName) ??
+    (existing?.budget_name as string | undefined) ??
+    `${accountRows[0].account_name} Budget`;
+  const budgetPeriod =
+    emptyToNull(body.budgetPeriod) ?? existing?.budget_period ?? 'Monthly';
+  const budgetType =
+    emptyToNull(body.budgetType) ?? existing?.budget_type ?? 'Expense Budget';
+  const status = emptyToNull(body.status) ?? existing?.status ?? 'Active';
   const allocationMethod =
-    emptyToNull(body.allocationMethod) ?? existing?.allocation_method ?? 'Equal Distribution';
-  const annualBudgetAmount =
-    numOrNull(body.annualBudgetAmount) ??
-    (existing ? Number(existing.annual_budget_amount) : null);
+    emptyToNull(body.allocationMethod) ??
+    existing?.allocation_method ??
+    'Manual Allocation';
   const approvalRequired = boolToTiny(
     body.approvalRequired,
     existing ? Boolean(existing.approval_required) : false
   );
 
-  if (!budgetName) throw AppError.validation('Budget name is required.');
-  if (!financialYearId) throw AppError.validation('Financial year is required.');
-  if (!budgetPeriod || !BUDGET_PERIODS.includes(budgetPeriod as (typeof BUDGET_PERIODS)[number])) {
+  if (!BUDGET_PERIODS.includes(budgetPeriod as (typeof BUDGET_PERIODS)[number])) {
     throw AppError.validation('Valid budget period is required.');
   }
-  if (!budgetType || !BUDGET_TYPES.includes(budgetType as (typeof BUDGET_TYPES)[number])) {
+  if (!BUDGET_TYPES.includes(budgetType as (typeof BUDGET_TYPES)[number])) {
     throw AppError.validation('Valid budget type is required.');
   }
-  if (!branchId) throw AppError.validation('Branch is required.');
-  if (!accountGroupId) throw AppError.validation('Account group is required.');
-  if (!ledgerAccountId) throw AppError.validation('Ledger account is required.');
   if (!BUDGET_STATUSES.includes(status as (typeof BUDGET_STATUSES)[number])) {
     throw AppError.validation('Invalid budget status.');
   }
@@ -329,9 +357,6 @@ const validatePayload = async (body: Record<string, unknown>, existing?: RowData
     !ALLOCATION_METHODS.includes(allocationMethod as (typeof ALLOCATION_METHODS)[number])
   ) {
     throw AppError.validation('Invalid allocation method.');
-  }
-  if (annualBudgetAmount === null || annualBudgetAmount < 0) {
-    throw AppError.validation('Annual budget amount is required.');
   }
   if (approvalRequired) {
     const approvalLevel = emptyToNull(body.approvalLevel) ?? existing?.approval_level;
@@ -343,23 +368,26 @@ const validatePayload = async (body: Record<string, unknown>, existing?: RowData
     }
   }
 
-  const [accountRows] = await pool.query<RowDataPacket[]>(
-    `SELECT account_id, account_group_id, status FROM tblAccount WHERE account_id = ? LIMIT 1`,
-    [ledgerAccountId]
-  );
-  if (!accountRows[0] || accountRows[0].status !== 'Active') {
-    throw AppError.validation('Only active ledger accounts can be selected.');
-  }
-  if (Number(accountRows[0].account_group_id) !== Number(accountGroupId)) {
-    throw AppError.validation('Ledger account must belong to the selected account group.');
-  }
-
   let allocations = parseAllocations(body.allocations);
-  if (allocations.length === 0 && budgetPeriod !== 'Custom Period') {
+  let annualBudgetAmount =
+    numOrNull(body.annualBudgetAmount) ??
+    (existing ? Number(existing.annual_budget_amount) : null);
+
+  if (allocations.length === 0 && annualBudgetAmount !== null && budgetPeriod !== 'Custom Period') {
     allocations = buildEqualAllocations(String(budgetPeriod), annualBudgetAmount);
   }
+
+  if (allocations.length > 0 && (annualBudgetAmount === null || body.allocations)) {
+    annualBudgetAmount = round2(
+      allocations.reduce((sum, item) => sum + Number(item.budgetAmount || 0), 0)
+    );
+  }
+
   if (allocations.length === 0) {
     throw AppError.validation('At least one budget allocation period is required.');
+  }
+  if (annualBudgetAmount === null || annualBudgetAmount < 0) {
+    throw AppError.validation('Annual budget amount is required.');
   }
 
   const allocationTotal = round2(
@@ -388,6 +416,84 @@ const validatePayload = async (body: Record<string, unknown>, existing?: RowData
 };
 
 router.use(requireAuthentication);
+
+router.get(
+  '/lookup',
+  asyncHandler(async (request, response) => {
+    const branchId = intOrNull(request.query.branchId);
+    const ledgerAccountId = intOrNull(request.query.ledgerAccountId);
+    let financialYearId = intOrNull(request.query.financialYearId);
+    if (!branchId || !ledgerAccountId) {
+      throw AppError.validation('Branch and account are required.');
+    }
+    if (!financialYearId) {
+      const [fyRows] = await pool.query<RowDataPacket[]>(
+        `SELECT financial_year_id FROM tblFinancialYear
+         WHERE status = 'Active' ORDER BY financial_year_id DESC LIMIT 1`
+      );
+      financialYearId = fyRows[0] ? Number(fyRows[0].financial_year_id) : null;
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT b.budget_id
+       FROM tblAccountBudget b
+       WHERE b.branch_id = ? AND b.ledger_account_id = ?
+         AND (? IS NULL OR b.financial_year_id = ?)
+       ORDER BY b.updated_at DESC
+       LIMIT 1`,
+      [branchId, ledgerAccountId, financialYearId, financialYearId]
+    );
+
+    if (!rows[0]) {
+      sendNoData(response, null, 'No budget found for branch and account');
+      return;
+    }
+
+    const budgetId = Number(rows[0].budget_id);
+    const [detailRows] = await pool.query<RowDataPacket[]>(
+      `SELECT b.*,
+         fy.year_code, fy.year_name,
+         br.branchName AS branch_name,
+         ag.group_name AS account_group_name,
+         a.account_code AS ledger_account_code,
+         a.account_name AS ledger_account_name,
+         a.account_nature
+       ${detailJoins}
+       WHERE b.budget_id = ?
+       LIMIT 1`,
+      [budgetId]
+    );
+    if (!detailRows[0]) {
+      sendNoData(response, null, 'No budget found for branch and account');
+      return;
+    }
+
+    const [allocations] = await pool.query<RowDataPacket[]>(
+      `SELECT allocation_id, period_key, period_label, period_order, allocation_percentage,
+              budget_amount, actual_amount
+       FROM tblAccountBudgetAllocation
+       WHERE budget_id = ?
+       ORDER BY period_order ASC, allocation_id ASC`,
+      [budgetId]
+    );
+
+    sendSuccess(response, {
+      ...mapRow(detailRows[0]),
+      allocations: allocations.map((item) => ({
+        allocationId: Number(item.allocation_id),
+        periodKey: item.period_key,
+        periodLabel: item.period_label,
+        periodOrder: Number(item.period_order),
+        allocationPercentage:
+          item.allocation_percentage === null || item.allocation_percentage === undefined
+            ? null
+            : Number(item.allocation_percentage),
+        budgetAmount: Number(item.budget_amount ?? 0),
+        actualAmount: Number(item.actual_amount ?? 0),
+      })),
+    });
+  })
+);
 
 router.get(
   '/lookups/meta',
