@@ -112,11 +112,11 @@ const replaceMembers = async (
 
 const validateMembers = async (connection: PoolConnection, memberIds: number[]) => {
   if (!memberIds.length) {
-    throw new AppError('Add at least one subscriber to the self chit.', 400);
+    throw AppError.invalid('Add at least one subscriber to the self chit.');
   }
   const unique = [...new Set(memberIds)];
   if (unique.length !== memberIds.length) {
-    throw new AppError('Duplicate subscribers are not allowed.', 400);
+    throw AppError.invalid('Duplicate subscribers are not allowed.');
   }
   const placeholders = unique.map(() => '?').join(',');
   const [rows] = await connection.query<RowDataPacket[]>(
@@ -124,7 +124,7 @@ const validateMembers = async (connection: PoolConnection, memberIds: number[]) 
     unique
   );
   if (rows.length !== unique.length) {
-    throw new AppError('One or more selected subscribers are invalid or inactive.', 400);
+    throw AppError.invalid('One or more selected subscribers are invalid or inactive.');
   }
 };
 
@@ -207,14 +207,14 @@ router.get(
   asyncHandler(async (request, response) => {
     const selfChitId = Number(request.params.selfChitId);
     if (!Number.isInteger(selfChitId) || selfChitId <= 0) {
-      throw new AppError('Invalid self chit id.', 400);
+      throw AppError.invalid('Invalid self chit id.');
     }
 
     const connection = await pool.getConnection();
     try {
       const header = await loadHeader(connection, selfChitId);
       if (!header || header.status === 'Deleted') {
-        throw new AppError('Self chit not found.', 404);
+        throw AppError.notFound('Self chit not found.');
       }
       const persons = await loadPersons(connection, selfChitId);
       return sendSuccess(response, {
@@ -240,8 +240,8 @@ router.post(
           .filter((id: number) => Number.isInteger(id) && id > 0)
       : [];
 
-    if (!branchId) throw new AppError('Branch is required.', 400);
-    if (!primaryMemberId) throw new AppError('Self chit person is required.', 400);
+    if (!branchId) throw AppError.invalid('Branch is required.');
+    if (!primaryMemberId) throw AppError.invalid('Self chit person is required.');
 
     const connection = await pool.getConnection();
     try {
@@ -251,13 +251,13 @@ router.post(
         `SELECT branchID FROM tblBranch WHERE branchID = ? LIMIT 1`,
         [branchId]
       );
-      if (!branchRows[0]) throw new AppError('Branch not found.', 404);
+      if (!branchRows[0]) throw AppError.notFound('Branch not found.');
 
       const [primaryRows] = await connection.query<RowDataPacket[]>(
         `SELECT member_id FROM tblMember WHERE member_id = ? AND status = 'Active' LIMIT 1`,
         [primaryMemberId]
       );
-      if (!primaryRows[0]) throw new AppError('Self chit person not found or inactive.', 404);
+      if (!primaryRows[0]) throw AppError.notFound('Self chit person not found or inactive.');
 
       await validateMembers(connection, memberIds);
 
@@ -296,7 +296,7 @@ router.put(
   asyncHandler(async (request, response) => {
     const selfChitId = Number(request.params.selfChitId);
     if (!Number.isInteger(selfChitId) || selfChitId <= 0) {
-      throw new AppError('Invalid self chit id.', 400);
+      throw AppError.invalid('Invalid self chit id.');
     }
 
     const branchId = intOrNull(request.body?.branchId);
@@ -308,8 +308,8 @@ router.put(
           .filter((id: number) => Number.isInteger(id) && id > 0)
       : [];
 
-    if (!branchId) throw new AppError('Branch is required.', 400);
-    if (!primaryMemberId) throw new AppError('Self chit person is required.', 400);
+    if (!branchId) throw AppError.invalid('Branch is required.');
+    if (!primaryMemberId) throw AppError.invalid('Self chit person is required.');
 
     const connection = await pool.getConnection();
     try {
@@ -320,14 +320,14 @@ router.put(
         [selfChitId]
       );
       if (!existingRows[0] || existingRows[0].status === 'Deleted') {
-        throw new AppError('Self chit not found.', 404);
+        throw AppError.notFound('Self chit not found.');
       }
 
       const [primaryRows] = await connection.query<RowDataPacket[]>(
         `SELECT member_id FROM tblMember WHERE member_id = ? AND status = 'Active' LIMIT 1`,
         [primaryMemberId]
       );
-      if (!primaryRows[0]) throw new AppError('Self chit person not found or inactive.', 404);
+      if (!primaryRows[0]) throw AppError.notFound('Self chit person not found or inactive.');
 
       await validateMembers(connection, memberIds);
 
@@ -361,7 +361,7 @@ router.delete(
   asyncHandler(async (request, response) => {
     const selfChitId = Number(request.params.selfChitId);
     if (!Number.isInteger(selfChitId) || selfChitId <= 0) {
-      throw new AppError('Invalid self chit id.', 400);
+      throw AppError.invalid('Invalid self chit id.');
     }
 
     const [result] = await pool.query<ResultSetHeader>(
@@ -369,7 +369,7 @@ router.delete(
       [selfChitId]
     );
     if (!result.affectedRows) {
-      throw new AppError('Self chit not found.', 404);
+      throw AppError.notFound('Self chit not found.');
     }
     return sendSuccess(response, { selfChitId }, 'Self chit deleted.');
   })

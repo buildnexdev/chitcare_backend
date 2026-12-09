@@ -406,7 +406,15 @@ router.get(
       lpDate = isoDate(lpRows[0]?.lp_date);
     }
 
-    const receiptTotals = receipts.reduce(
+    const receiptTotals = receipts.reduce<{
+      dividend: number;
+      netPayable: number;
+      subAmt: number;
+      penInc: number;
+      others: number;
+      discount: number;
+      rectTotal: number;
+    }>(
       (acc, row) => ({
         dividend: acc.dividend + num(row.dividend),
         netPayable: acc.netPayable + num(row.netPayable),

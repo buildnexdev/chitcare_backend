@@ -324,7 +324,7 @@ router.get(
   '/balance-sheet',
   asyncHandler(async (request, response) => {
     const branchId = branchIdFilter(request.query.branchId);
-    const uptoDate = dateOrNull(request.query.uptoDate) ?? isoDate(new Date().toISOString());
+    const uptoDate = dateOrNull(request.query.uptoDate) ?? new Date().toISOString().slice(0, 10);
     const company = await loadCompany();
     const branchName = await loadBranchName(branchId);
     const balances = await loadAccountBalances({ branchId, fromDate: null, toDate: uptoDate });
@@ -388,7 +388,7 @@ router.get(
   '/vertical-balance-sheet',
   asyncHandler(async (request, response) => {
     const branchId = branchIdFilter(request.query.branchId);
-    const uptoDate = dateOrNull(request.query.uptoDate) ?? isoDate(new Date().toISOString());
+    const uptoDate = dateOrNull(request.query.uptoDate) ?? new Date().toISOString().slice(0, 10);
     const company = await loadCompany();
     const branchName = await loadBranchName(branchId);
     const balances = await loadAccountBalances({ branchId, fromDate: null, toDate: uptoDate });
@@ -452,7 +452,7 @@ router.get(
   '/profit-loss',
   asyncHandler(async (request, response) => {
     const branchId = branchIdFilter(request.query.branchId);
-    const uptoDate = dateOrNull(request.query.uptoDate) ?? isoDate(new Date().toISOString());
+    const uptoDate = dateOrNull(request.query.uptoDate) ?? new Date().toISOString().slice(0, 10);
     const company = await loadCompany();
     const branchName = await loadBranchName(branchId);
     const balances = await loadAccountBalances({ branchId, fromDate: null, toDate: uptoDate });
@@ -622,7 +622,7 @@ router.get(
   '/day-book',
   asyncHandler(async (request, response) => {
     const branchId = branchIdFilter(request.query.branchId);
-    const uptoDate = dateOrNull(request.query.uptoDate) ?? isoDate(new Date().toISOString());
+    const uptoDate = dateOrNull(request.query.uptoDate) ?? new Date().toISOString().slice(0, 10);
     const company = await loadCompany();
     const branchName = await loadBranchName(branchId);
 
@@ -741,7 +741,7 @@ router.get(
   asyncHandler(async (request, response) => {
     const branchId = branchIdFilter(request.query.branchId);
     const fromDate = dateOrNull(request.query.fromDate);
-    const toDate = dateOrNull(request.query.toDate) ?? isoDate(new Date().toISOString());
+    const toDate = dateOrNull(request.query.toDate) ?? new Date().toISOString().slice(0, 10);
     if (!fromDate) throw AppError.validation('From Date is required.');
     const company = await loadCompany();
     const branchName = await loadBranchName(branchId);
@@ -815,7 +815,7 @@ router.get(
   asyncHandler(async (request, response) => {
     const branchId = branchIdFilter(request.query.branchId);
     const fromDate = dateOrNull(request.query.fromDate);
-    const toDate = dateOrNull(request.query.toDate) ?? isoDate(new Date().toISOString());
+    const toDate = dateOrNull(request.query.toDate) ?? new Date().toISOString().slice(0, 10);
     const accountId = intOrNull(request.query.accountId);
     if (!fromDate) throw AppError.validation('From Date is required.');
     const company = await loadCompany();
@@ -901,7 +901,7 @@ router.get(
   asyncHandler(async (request, response) => {
     const branchId = branchIdFilter(request.query.branchId);
     const fromDate = dateOrNull(request.query.fromDate);
-    const toDate = dateOrNull(request.query.toDate) ?? isoDate(new Date().toISOString());
+    const toDate = dateOrNull(request.query.toDate) ?? new Date().toISOString().slice(0, 10);
     if (!fromDate) throw AppError.validation('From Date is required.');
     const company = await loadCompany();
     const branchName = await loadBranchName(branchId);

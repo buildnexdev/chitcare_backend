@@ -1227,7 +1227,10 @@ router.get(
 
     const totals = monthKeys.reduce(
       (acc, key) => {
-        acc[key] = data.reduce((sum, row) => sum + Number((row as Record<string, number>)[key] ?? 0), 0);
+        acc[key] = data.reduce(
+          (sum, row) => sum + Number((row as Record<string, unknown>)[key] ?? 0),
+          0
+        );
         return acc;
       },
       { total: 0 } as Record<string, number>

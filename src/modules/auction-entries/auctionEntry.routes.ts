@@ -162,7 +162,13 @@ async function buildPreview(branchId: number, groupId: number, ticketNumber: str
   const foremanCommission = Number(groupRow.foreman_commission ?? 0);
   const suggestedAuctionNo = await nextAuctionNo(groupId);
 
-  let memberPart: Record<string, unknown> | null = null;
+  let memberPart: {
+    groupMemberId?: number;
+    ticketNumber?: string;
+    bidderName?: string;
+    prizedSubscriberName?: string;
+    prizedSubscriberAddress?: string | null;
+  } = {};
   if (ticketNumber) {
     const [memberRows] = await pool.query<RowDataPacket[]>(
       `SELECT
@@ -217,7 +223,7 @@ async function buildPreview(branchId: number, groupId: number, ticketNumber: str
     dividendPayable: derived.dividendPayable,
     dividend: derived.dividend,
     netPayable: derived.netPayable,
-    ...(memberPart ?? {}),
+    ...memberPart,
   };
 }
 
@@ -381,8 +387,9 @@ router.post(
         preview.groupMemberId,
         ticketNumber,
         emptyToNull(body.bidderName) ||
-          (preview.bidderName as string | undefined) ||
-          (preview.prizedSubscriberName as string | undefined),
+          preview.bidderName ||
+          preview.prizedSubscriberName ||
+          null,
         auctionNo,
         intOrNull(body.installmentNo) ?? auctionNo,
         auctionDate,
@@ -404,8 +411,8 @@ router.post(
         emptyToNull(body.minutesFilingDate),
         body.dividend !== undefined ? numOrZero(body.dividend) : derived.dividend,
         body.netPayable !== undefined ? numOrZero(body.netPayable) : derived.netPayable,
-        emptyToNull(body.prizedSubscriberName) || preview.prizedSubscriberName,
-        emptyToNull(body.prizedSubscriberAddress) || preview.prizedSubscriberAddress,
+        emptyToNull(body.prizedSubscriberName) || preview.prizedSubscriberName || null,
+        emptyToNull(body.prizedSubscriberAddress) || preview.prizedSubscriberAddress || null,
         intOrNull(body.createdBy),
       ]
     );

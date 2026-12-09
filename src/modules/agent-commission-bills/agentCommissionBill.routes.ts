@@ -347,8 +347,7 @@ router.get(
     const branchId = intOrNull(request.query.branchId);
     const includeStaff =
       request.query.includeStaff === '1' ||
-      request.query.includeStaff === 'true' ||
-      request.query.includeStaff === true;
+      request.query.includeStaff === 'true';
     const filters: string[] = [`a.agent_status = 'Active'`];
     const params: Array<string | number> = [];
     if (branchId) {
@@ -397,8 +396,7 @@ router.get(
     const tdsPercent = numOrZero(request.query.tdsPercent);
     const includeStaff =
       request.query.includeStaff === '1' ||
-      request.query.includeStaff === 'true' ||
-      request.query.includeStaff === true;
+      request.query.includeStaff === 'true';
     if (!branchId || !agentId) {
       throw AppError.validation('branchId and agentId are required.');
     }

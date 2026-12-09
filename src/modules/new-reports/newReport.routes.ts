@@ -168,7 +168,7 @@ router.get(
     const memberId = intOrNull(request.query.memberId);
     const memberName = strOrNull(request.query.memberName);
     const groupStatus = strOrNull(request.query.groupStatus) ?? 'Both';
-    const asOnDate = dateOrNull(request.query.asOnDate) ?? isoDate(new Date().toISOString());
+    const asOnDate = dateOrNull(request.query.asOnDate) ?? new Date().toISOString().slice(0, 10);
 
     if (!branchId) throw AppError.validation('Branch is required.');
     if (!memberId && !memberName) throw AppError.validation('Member name or id is required.');
@@ -464,7 +464,7 @@ router.get(
 
     if (includeAll || typesList.includes('Member')) {
       let where = `WHERE m.status = 'Active'`;
-      const params: Array<string | number> = [];
+      let params: Array<string | number> = [];
       if (branchId) {
         where += ` AND m.branch_id = ?`;
         params.push(branchId);
@@ -499,7 +499,7 @@ router.get(
 
     if (includeAll || typesList.includes('Agent')) {
       let where = `WHERE a.agent_status = 'Active'`;
-      const params: Array<string | number> = [];
+      let params: Array<string | number> = [];
       if (branchId) {
         where += ` AND EXISTS (
           SELECT 1 FROM tblAgentBranchAssignment ba
@@ -532,7 +532,7 @@ router.get(
 
     if (includeAll || typesList.includes('Guarantor')) {
       let where = `WHERE g.guarantor_status = 'Active'`;
-      const params: Array<string | number> = [];
+      let params: Array<string | number> = [];
       if (branchId) {
         where += ` AND (g.branch_id = ? OR g.branch_id IS NULL)`;
         params.push(branchId);
@@ -562,7 +562,7 @@ router.get(
 
     if (includeAll || typesList.includes('Staff')) {
       let where = `WHERE (u.Role IS NULL OR u.Role <> 'Admin')`;
-      const params: Array<string | number> = [];
+      let params: Array<string | number> = [];
       if (branchId) {
         where += ` AND u.branchID = ?`;
         params.push(branchId);
