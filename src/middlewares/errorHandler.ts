@@ -36,5 +36,9 @@ export const errorHandler = (
   }
 
   console.error('Unhandled API error:', error);
-  sendApiResponse(response, ApiStatus.SERVER_ERROR, 'Server error');
+  const mysqlMessage = String((error as { sqlMessage?: string })?.sqlMessage ?? '').trim();
+  const fallbackMessage =
+    mysqlMessage ||
+    (error instanceof Error && error.message ? error.message : 'Server error');
+  sendApiResponse(response, ApiStatus.SERVER_ERROR, fallbackMessage);
 };

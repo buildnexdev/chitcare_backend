@@ -16,6 +16,33 @@ const emptyToNull = (value: unknown) => {
   return String(value).trim();
 };
 
+/** Normalize HTML/locale time strings (e.g. "12:47 PM") into MySQL TIME "HH:MM:SS". */
+const toSqlTime = (value: unknown) => {
+  const raw = emptyToNull(value);
+  if (!raw) return null;
+
+  const twentyFour = raw.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (twentyFour) {
+    const hours = Number(twentyFour[1]);
+    const minutes = Number(twentyFour[2]);
+    const seconds = Number(twentyFour[3] ?? '0');
+    if (hours > 23 || minutes > 59 || seconds > 59) return null;
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  }
+
+  const twelve = raw.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)$/i);
+  if (twelve) {
+    let hours = Number(twelve[1]) % 12;
+    if (twelve[4].toUpperCase() === 'PM') hours += 12;
+    const minutes = Number(twelve[2]);
+    const seconds = Number(twelve[3] ?? '0');
+    if (minutes > 59 || seconds > 59) return null;
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  }
+
+  return null;
+};
+
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
@@ -270,7 +297,7 @@ const upsertChildren = async (
         auctionType,
         emptyToNull(auction.auctionFrequency) ?? 'Monthly',
         emptyToNull(auction.auctionDay) ?? 'Sunday',
-        emptyToNull(auction.auctionTime),
+        toSqlTime(auction.auctionTime),
         emptyToNull(auction.auctionLocation),
         numOrNull(auction.minimumBid),
         numOrNull(auction.maximumBid),

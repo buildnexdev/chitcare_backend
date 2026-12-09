@@ -73,6 +73,175 @@ router.get(
   })
 );
 
+type PeriodKind = 'day' | 'week' | 'month' | 'year' | 'custom';
+
+const toDateOnly = (value: unknown): string | null => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) return null;
+  return value.trim();
+};
+
+const resolvePeriodRange = (
+  period: PeriodKind,
+  fromInput: string | null,
+  toInput: string | null
+): { from: string; to: string; bucket: 'hour' | 'day' | 'week' | 'month' } => {
+  const today = new Date();
+  const yyyy = today.getFullYear();
+  const mm = String(today.getMonth() + 1).padStart(2, '0');
+  const dd = String(today.getDate()).padStart(2, '0');
+  const todayStr = `${yyyy}-${mm}-${dd}`;
+
+  if (period === 'custom') {
+    const from = fromInput ?? todayStr;
+    const to = toInput ?? todayStr;
+    const start = new Date(`${from}T00:00:00`);
+    const end = new Date(`${to}T00:00:00`);
+    const days = Math.max(0, Math.round((end.getTime() - start.getTime()) / 86400000));
+    const bucket = days <= 1 ? 'hour' : days <= 45 ? 'day' : days <= 180 ? 'week' : 'month';
+    return { from, to, bucket };
+  }
+
+  if (period === 'day') {
+    return { from: todayStr, to: todayStr, bucket: 'day' };
+  }
+
+  if (period === 'week') {
+    const start = new Date(today);
+    start.setDate(today.getDate() - 6);
+    const from = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+    return { from, to: todayStr, bucket: 'day' };
+  }
+
+  if (period === 'year') {
+    return { from: `${yyyy}-01-01`, to: todayStr, bucket: 'month' };
+  }
+
+  // month (default)
+  return { from: `${yyyy}-${mm}-01`, to: todayStr, bucket: 'day' };
+};
+
+router.get(
+  '/business-collection',
+  asyncHandler(async (request, response) => {
+    const rawPeriod = String(request.query.period ?? 'month').toLowerCase();
+    const period = (
+      ['day', 'week', 'month', 'year', 'custom'].includes(rawPeriod) ? rawPeriod : 'month'
+    ) as PeriodKind;
+    const fromInput = toDateOnly(request.query.from);
+    const toInput = toDateOnly(request.query.to);
+    const range = resolvePeriodRange(period, fromInput, toInput);
+
+    const hasReceipt = await tableExists('tblReceipt');
+    const hasMember = await tableExists('tblMember');
+    const hasGroup = await tableExists('tblChitGroup');
+
+    let collectionTotal = 0;
+    let receiptCount = 0;
+    let series: Array<{
+      key: string;
+      label: string;
+      collection: number;
+      business: number;
+      receipts: number;
+    }> = [];
+
+    if (hasReceipt) {
+      try {
+        const [totals] = await pool.query<RowDataPacket[]>(
+          `SELECT
+             COALESCE(SUM(receipt_amount), 0) AS collection_total,
+             COUNT(*) AS receipt_count
+           FROM tblReceipt
+           WHERE (status = 'Active' OR status IS NULL)
+             AND receipt_date >= ?
+             AND receipt_date < DATE_ADD(?, INTERVAL 1 DAY)`,
+          [range.from, range.to]
+        );
+        collectionTotal = Number(totals[0]?.collection_total ?? 0);
+        receiptCount = Number(totals[0]?.receipt_count ?? 0);
+
+        let groupExpr = `DATE_FORMAT(receipt_date, '%Y-%m-%d')`;
+        let labelExpr = `DATE_FORMAT(receipt_date, '%d %b')`;
+        if (range.bucket === 'hour') {
+          groupExpr = `DATE_FORMAT(receipt_date, '%Y-%m-%d %H:00')`;
+          labelExpr = `DATE_FORMAT(receipt_date, '%H:00')`;
+        } else if (range.bucket === 'week') {
+          groupExpr = `DATE_FORMAT(receipt_date, '%x-W%v')`;
+          labelExpr = `CONCAT('W', DATE_FORMAT(receipt_date, '%v'), ' ', DATE_FORMAT(receipt_date, '%b'))`;
+        } else if (range.bucket === 'month') {
+          groupExpr = `DATE_FORMAT(receipt_date, '%Y-%m')`;
+          labelExpr = `DATE_FORMAT(receipt_date, '%b %Y')`;
+        }
+
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT
+             ${groupExpr} AS bucket_key,
+             ${labelExpr} AS bucket_label,
+             COALESCE(SUM(receipt_amount), 0) AS collection_amount,
+             COUNT(*) AS receipt_count
+           FROM tblReceipt
+           WHERE (status = 'Active' OR status IS NULL)
+             AND receipt_date >= ?
+             AND receipt_date < DATE_ADD(?, INTERVAL 1 DAY)
+           GROUP BY bucket_key, bucket_label
+           ORDER BY bucket_key ASC`,
+          [range.from, range.to]
+        );
+
+        series = rows.map((row) => {
+          const collection = Number(row.collection_amount ?? 0);
+          const receipts = Number(row.receipt_count ?? 0);
+          return {
+            key: String(row.bucket_key ?? ''),
+            label: String(row.bucket_label ?? row.bucket_key ?? ''),
+            collection,
+            business: collection,
+            receipts,
+          };
+        });
+      } catch {
+        collectionTotal = 0;
+        receiptCount = 0;
+        series = [];
+      }
+    }
+
+    let newMembers = 0;
+    let newGroups = 0;
+    if (hasMember) {
+      newMembers = await countOrZero(
+        `SELECT COUNT(*) AS total FROM tblMember
+         WHERE DATE(COALESCE(registration_date, created_at)) >= ?
+           AND DATE(COALESCE(registration_date, created_at)) <= ?`,
+        [range.from, range.to]
+      );
+    }
+    if (hasGroup) {
+      newGroups = await countOrZero(
+        `SELECT COUNT(*) AS total FROM tblChitGroup
+         WHERE DATE(created_at) >= ? AND DATE(created_at) <= ?`,
+        [range.from, range.to]
+      );
+    }
+
+    const businessTotal = collectionTotal;
+
+    sendSuccess(response, {
+      period,
+      from: range.from,
+      to: range.to,
+      bucket: range.bucket,
+      collectionTotal,
+      businessTotal,
+      receiptCount,
+      newMembers,
+      newGroups,
+      averageTicket: receiptCount > 0 ? collectionTotal / receiptCount : 0,
+      series,
+    });
+  })
+);
+
 router.get(
   '/',
   asyncHandler(async (_request, response) => {

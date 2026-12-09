@@ -52,6 +52,7 @@ router.post(
          u.IsActive,
          u.branchID,
          u.employeeCode,
+         u.employeePhoto,
          p.PasswordHash
        FROM tblUser u
        INNER JOIN tblUserPassword p
@@ -81,6 +82,7 @@ router.post(
       IsActive: number | boolean;
       branchID: number | null;
       employeeCode: string | null;
+      employeePhoto: string | null;
       PasswordHash: string;
     };
 
@@ -186,6 +188,8 @@ router.post(
           phoneNumber: user.PhoneNumber,
           role: user.Role,
           branchId,
+          employeeCode: user.employeeCode,
+          employeePhoto: user.employeePhoto,
         },
       },
       'Login successful'
