@@ -37,8 +37,15 @@ export const errorHandler = (
 
   console.error('Unhandled API error:', error);
   const mysqlMessage = String((error as { sqlMessage?: string })?.sqlMessage ?? '').trim();
-  const fallbackMessage =
-    mysqlMessage ||
-    (error instanceof Error && error.message ? error.message : 'Server error');
+  const rawMessage = error instanceof Error ? error.message : '';
+  if (/ECONNRESET|connection is in closed state|Connection lost/i.test(rawMessage)) {
+    sendApiResponse(
+      response,
+      ApiStatus.SERVER_ERROR,
+      'Database connection was interrupted while saving. Please try again.'
+    );
+    return;
+  }
+  const fallbackMessage = mysqlMessage || rawMessage || 'Server error';
   sendApiResponse(response, ApiStatus.SERVER_ERROR, fallbackMessage);
 };

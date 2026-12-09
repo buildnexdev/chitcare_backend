@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import multer from 'multer';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
 import { asyncHandler } from '../../middlewares/errorHandler';
@@ -8,12 +11,41 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
-const STATUSES = ['Draft', 'Pending Approval', 'Active', 'Completed', 'Closed'] as const;
+const uploadsRoot = path.join(process.cwd(), 'uploads', 'chit-groups');
+fs.mkdirSync(uploadsRoot, { recursive: true });
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, uploadsRoot),
+    filename: (_req, file, cb) => {
+      const safe = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+      cb(null, `${Date.now()}-${safe}`);
+    },
+  }),
+  limits: { fileSize: 50 * 1024 * 1024 },
+});
+
+const STATUSES = [
+  'running',
+  'Draft',
+  'Pending Approval',
+  'Active',
+  'Completed',
+  'Closed',
+] as const;
 type GroupStatus = (typeof STATUSES)[number];
 
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
+};
+
+const safeRollback = async (connection: PoolConnection) => {
+  try {
+    await connection.rollback();
+  } catch {
+    // Connection may already be closed after packet/size errors.
+  }
 };
 
 /** Normalize HTML/locale time strings (e.g. "12:47 PM") into MySQL TIME "HH:MM:SS". */
@@ -175,6 +207,15 @@ const mapListRow = (row: RowDataPacket) => ({
   groupStartDate: row.group_start_date,
   groupEndDate: row.group_end_date,
   groupStatus: row.group_status as GroupStatus,
+  isActive: row.isActive === undefined || row.isActive === null ? true : Boolean(row.isActive),
+  isPublish: row.isPublish === undefined || row.isPublish === null ? false : Boolean(row.isPublish),
+  createdon: row.createdon ?? row.created_at ?? null,
+  createdby:
+    row.createdby === null || row.createdby === undefined
+      ? row.created_by === null || row.created_by === undefined
+        ? null
+        : Number(row.created_by)
+      : Number(row.createdby),
   totalChitValue:
     row.total_chit_value === null || row.total_chit_value === undefined
       ? null
@@ -360,6 +401,25 @@ const upsertChildren = async (
 
 router.use(requireAuthentication);
 
+router.post(
+  '/supporting-document',
+  upload.single('file'),
+  asyncHandler(async (request, response) => {
+    const file = request.file;
+    if (!file) {
+      throw AppError.validation('Supporting document file is required.');
+    }
+    sendSuccess(
+      response,
+      {
+        fileName: file.originalname,
+        filePath: `/uploads/chit-groups/${file.filename}`,
+      },
+      'Supporting document uploaded successfully.'
+    );
+  })
+);
+
 router.get(
   '/',
   asyncHandler(async (request, response) => {
@@ -478,7 +538,8 @@ router.get(
          g.group_id, g.group_code, g.group_name, g.branch_id, g.chit_type, g.group_category,
          g.number_of_members, g.group_start_date, g.group_end_date, g.group_status,
          g.description, g.remarks, g.group_manager_id, g.assigned_agent_id, g.supporting_documents,
-         g.has_transactions,
+         g.has_transactions, g.isActive, g.isPublish, g.createdon, g.createdby, g.created_by,
+         g.created_at,
          b.branchName AS branch_name,
          b.branchCode AS branch_code,
          f.total_chit_value, f.monthly_subscription_amount, f.chit_duration_months,
@@ -628,7 +689,10 @@ router.post(
     const duration = intOrNull(financial.chitDurationMonths);
     const monthly = numOrNull(financial.monthlySubscriptionAmount);
     const totalValue = numOrNull(financial.totalChitValue);
-    const status = (emptyToNull(body.groupStatus) as GroupStatus | null) ?? 'Draft';
+    const status = (emptyToNull(body.groupStatus) as GroupStatus | null) ?? 'running';
+    const isActive = boolToTiny(body.isActive, true);
+    const isPublish = boolToTiny(body.isPublish, false);
+    const createdBy = request.user?.userId ?? null;
 
     if (!groupName || !branchId || !chitType || !numberOfMembers || !groupStartDate) {
       throw AppError.validation(
@@ -673,8 +737,9 @@ router.post(
         `INSERT INTO tblChitGroup (
            group_code, group_name, branch_id, chit_type, group_category, number_of_members,
            group_start_date, group_end_date, group_status, description, remarks,
-           group_manager_id, assigned_agent_id, supporting_documents, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           group_manager_id, assigned_agent_id, supporting_documents,
+           isActive, isPublish, createdon, createdby, created_by
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)`,
         [
           groupCode,
           groupName,
@@ -690,7 +755,10 @@ router.post(
           intOrNull(body.groupManagerId),
           intOrNull(body.assignedAgentId),
           emptyToNull(body.supportingDocuments),
-          request.user?.userId ?? null,
+          isActive,
+          isPublish,
+          createdBy,
+          createdBy,
         ]
       );
 
@@ -707,7 +775,7 @@ router.post(
       await connection.commit();
       sendSuccess(response, { groupId, groupCode }, 'Chit group created successfully');
     } catch (error: unknown) {
-      await connection.rollback();
+      await safeRollback(connection);
       if ((error as { code?: string })?.code === 'ER_DUP_ENTRY') {
         throw AppError.exists('Group code already exists.');
       }
@@ -800,7 +868,8 @@ router.put(
          SET group_name = ?, branch_id = ?, chit_type = ?, group_category = ?,
              number_of_members = ?, group_start_date = ?, group_end_date = ?,
              group_status = ?, description = ?, remarks = ?, group_manager_id = ?,
-             assigned_agent_id = ?, supporting_documents = ?, updated_at = CURRENT_TIMESTAMP
+             assigned_agent_id = ?, supporting_documents = ?,
+             isActive = ?, isPublish = ?, updated_at = CURRENT_TIMESTAMP
          WHERE group_id = ?`,
         [
           groupName,
@@ -816,6 +885,8 @@ router.put(
           intOrNull(body.groupManagerId),
           intOrNull(body.assignedAgentId),
           emptyToNull(body.supportingDocuments),
+          boolToTiny(body.isActive, Boolean(existing.isActive ?? 1)),
+          boolToTiny(body.isPublish, Boolean(existing.isPublish ?? 0)),
           groupId,
         ]
       );
@@ -845,7 +916,7 @@ router.put(
       await connection.commit();
       sendSuccess(response, { groupId }, 'Chit group updated successfully');
     } catch (error: unknown) {
-      await connection.rollback();
+      await safeRollback(connection);
       throw error;
     } finally {
       connection.release();
@@ -889,7 +960,7 @@ router.patch(
       await connection.commit();
       sendSuccess(response, { groupId, groupStatus: 'Closed' }, 'Chit group closed');
     } catch (error: unknown) {
-      await connection.rollback();
+      await safeRollback(connection);
       throw error;
     } finally {
       connection.release();
@@ -934,7 +1005,7 @@ router.delete(
       await connection.commit();
       sendSuccess(response, { groupId }, 'Chit group deleted successfully');
     } catch (error: unknown) {
-      await connection.rollback();
+      await safeRollback(connection);
       throw error;
     } finally {
       connection.release();

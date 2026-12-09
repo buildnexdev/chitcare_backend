@@ -108,7 +108,7 @@ const allowedOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:5173')
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: allowedOrigins, credentials: true }));
-app.use(express.json({ limit: '8mb' }));
+app.use(express.json({ limit: '50mb' }));
 app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
 
 app.get('/', (_request, response) => {

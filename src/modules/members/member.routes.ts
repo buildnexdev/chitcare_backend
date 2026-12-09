@@ -664,4 +664,51 @@ router.patch(
   })
 );
 
+router.delete(
+  '/:memberId',
+  asyncHandler(async (request, response) => {
+    const memberId = Number(request.params.memberId);
+    if (!Number.isInteger(memberId) || memberId < 1) {
+      throw AppError.invalid('Invalid memberId.');
+    }
+
+    const [memberRows] = await pool.query<RowDataPacket[]>(
+      `SELECT member_id FROM tblMember WHERE member_id = ? LIMIT 1`,
+      [memberId]
+    );
+    if (!memberRows[0]) {
+      throw AppError.notFound('Member not found.');
+    }
+
+    const [groupRows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM tblChitGroupMember WHERE member_id = ?`,
+      [memberId]
+    );
+    if (Number(groupRows[0]?.total ?? 0) > 0) {
+      throw AppError.validation(
+        'Member deletion is blocked while chit group enrollments exist. Deactivate the member instead.'
+      );
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(`DELETE FROM tblMemberDocument WHERE member_id = ?`, [memberId]);
+      await connection.query(`DELETE FROM tblMemberContact WHERE member_id = ?`, [memberId]);
+      await connection.query(`DELETE FROM tblMemberNominee WHERE member_id = ?`, [memberId]);
+      await connection.query(`DELETE FROM tblMemberBankAccount WHERE member_id = ?`, [memberId]);
+      await connection.query(`DELETE FROM tblMemberAddress WHERE member_id = ?`, [memberId]);
+      await connection.query(`DELETE FROM tblMemberKyc WHERE member_id = ?`, [memberId]);
+      await connection.query(`DELETE FROM tblMember WHERE member_id = ?`, [memberId]);
+      await connection.commit();
+      sendSuccess(response, { memberId }, 'Member deleted successfully');
+    } catch (error: unknown) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
 export default router;

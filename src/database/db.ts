@@ -34,6 +34,8 @@ export const pool: Pool = mysql.createPool({
   queueLimit: 0,
   multipleStatements: true,
   dateStrings: true,
+  enableKeepAlive: true,
+  keepAliveInitialDelay: 10_000,
 });
 
 /* Ensure a column exists in a table */
@@ -79,6 +81,16 @@ async function ensureIndex(table: string, indexName: string, columnsSql: string)
 /* Initialize the database */
 export async function initDatabase(): Promise<void> {
   const rootConn = await mysql.createConnection({ host, port, user, password });
+  try {
+    await rootConn.query(`SET GLOBAL max_allowed_packet = 67108864`);
+    await rootConn.query(`SET GLOBAL net_read_timeout = 120`);
+    await rootConn.query(`SET GLOBAL net_write_timeout = 120`);
+  } catch (error: unknown) {
+    console.warn(
+      '[db] Unable to raise MySQL packet/timeout limits:',
+      error instanceof Error ? error.message : error
+    );
+  }
   await rootConn.query(
     `CREATE DATABASE IF NOT EXISTS \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
   );
@@ -644,13 +656,17 @@ export async function initDatabase(): Promise<void> {
       number_of_members INT NOT NULL,
       group_start_date DATE NOT NULL,
       group_end_date DATE NOT NULL,
-      group_status VARCHAR(30) NOT NULL DEFAULT 'Draft',
+      group_status VARCHAR(30) NOT NULL DEFAULT 'running',
       description TEXT NULL,
       remarks TEXT NULL,
       group_manager_id BIGINT NULL,
       assigned_agent_id BIGINT NULL,
-      supporting_documents TEXT NULL,
+      supporting_documents LONGTEXT NULL,
       has_transactions TINYINT(1) NOT NULL DEFAULT 0,
+      isActive TINYINT(1) NOT NULL DEFAULT 1,
+      isPublish TINYINT(1) NOT NULL DEFAULT 0,
+      createdon DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      createdby BIGINT NULL,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       created_by BIGINT NULL,
@@ -658,7 +674,9 @@ export async function initDatabase(): Promise<void> {
       INDEX idx_chit_group_branch (branch_id),
       INDEX idx_chit_group_status (group_status),
       INDEX idx_chit_group_type (chit_type),
-      INDEX idx_chit_group_dates (group_start_date, group_end_date)
+      INDEX idx_chit_group_dates (group_start_date, group_end_date),
+      INDEX idx_chit_group_is_active (isActive),
+      INDEX idx_chit_group_is_publish (isPublish)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
   await ensureColumn('tblChitGroup', 'remarks', 'TEXT NULL AFTER description');
@@ -667,8 +685,40 @@ export async function initDatabase(): Promise<void> {
   await ensureColumn(
     'tblChitGroup',
     'supporting_documents',
-    'TEXT NULL AFTER assigned_agent_id'
+    'LONGTEXT NULL AFTER assigned_agent_id'
   );
+  try {
+    await pool.query(
+      `ALTER TABLE tblChitGroup MODIFY COLUMN supporting_documents LONGTEXT NULL`
+    );
+  } catch {
+    // Ignore if already LONGTEXT / unavailable during first boot race
+  }
+  await ensureColumn(
+    'tblChitGroup',
+    'isActive',
+    'TINYINT(1) NOT NULL DEFAULT 1 AFTER has_transactions'
+  );
+  await ensureColumn(
+    'tblChitGroup',
+    'isPublish',
+    'TINYINT(1) NOT NULL DEFAULT 0 AFTER isActive'
+  );
+  await ensureColumn(
+    'tblChitGroup',
+    'createdon',
+    'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP AFTER isPublish'
+  );
+  await ensureColumn('tblChitGroup', 'createdby', 'BIGINT NULL AFTER createdon');
+  await ensureIndex('tblChitGroup', 'idx_chit_group_is_active', '(isActive)');
+  await ensureIndex('tblChitGroup', 'idx_chit_group_is_publish', '(isPublish)');
+  try {
+    await pool.query(
+      `ALTER TABLE tblChitGroup MODIFY COLUMN group_status VARCHAR(30) NOT NULL DEFAULT 'running'`
+    );
+  } catch {
+    // Ignore if table/column unavailable during first boot race
+  }
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblChitGroupFinancial (
