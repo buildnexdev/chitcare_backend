@@ -5821,28 +5821,47 @@ export async function initDatabase(): Promise<void> {
     console.log('[db] Seeded sample suit causes SC001-SC004');
   }
 
-  const [existing] = await pool.query(
-    `SELECT COUNT(*) AS count FROM tblUser WHERE UserName = 'admin'`
+  const [adminRows] = await pool.query<RowDataPacket[]>(
+    `SELECT UserId, IsActive FROM tblUser WHERE UserName = 'admin' LIMIT 1`
   );
-  const count = Number((existing as Array<{ count: number }>)[0]?.count ?? 0);
+  let adminUserId = Number(adminRows[0]?.UserId ?? 0);
 
-  if (count === 0) {
-    const [result] = await pool.query(
+  if (!adminUserId) {
+    const [result] = await pool.query<ResultSetHeader>(
       `INSERT INTO tblUser (UserName, Email, FullName, PhoneNumber, Role, IsActive, firstName, lastName, emailID)
        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`,
       ['admin', 'admin@chit.local', 'Chit Admin', '9876543210', 'Admin', 'Chit', 'Admin', 'admin@chit.local']
     );
+    adminUserId = Number(result.insertId);
+    console.log('[db] Seeded default admin user (admin / admin123)');
+  } else if (!adminRows[0]?.IsActive) {
+    await pool.query(`UPDATE tblUser SET IsActive = 1 WHERE UserId = ?`, [adminUserId]);
+  }
 
-    const userId = Number((result as { insertId: number }).insertId);
+  const [currentPasswordRows] = await pool.query<RowDataPacket[]>(
+    `SELECT PasswordHash
+     FROM tblUserPassword
+     WHERE UserId = ? AND IsCurrent = 1
+     ORDER BY PasswordId DESC
+     LIMIT 1`,
+    [adminUserId]
+  );
+  const currentHash = currentPasswordRows[0]?.PasswordHash
+    ? String(currentPasswordRows[0].PasswordHash)
+    : '';
+  const passwordOk = currentHash ? await bcrypt.compare('admin123', currentHash) : false;
+
+  if (!passwordOk) {
     const passwordHash = await bcrypt.hash('admin123', 10);
-
+    await pool.query(`UPDATE tblUserPassword SET IsCurrent = 0 WHERE UserId = ? AND IsCurrent = 1`, [
+      adminUserId,
+    ]);
     await pool.query(
       `INSERT INTO tblUserPassword (UserId, PasswordHash, IsCurrent)
        VALUES (?, ?, 1)`,
-      [userId, passwordHash]
+      [adminUserId, passwordHash]
     );
-
-    console.log('[db] Seeded default admin user (admin / admin123)');
+    console.log('[db] Repaired admin password (admin / admin123)');
   }
 }
 

@@ -451,6 +451,48 @@ router.get(
 );
 
 router.get(
+  '/ifsc/:code',
+  asyncHandler(async (request, response) => {
+    const code = String(request.params.code ?? '')
+      .trim()
+      .toUpperCase();
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(code)) {
+      throw AppError.validation('Enter a valid 11-character IFSC code.');
+    }
+
+    const apiResponse = await fetch(`https://ifsc.razorpay.com/${code}`);
+    if (apiResponse.status === 404) {
+      throw AppError.notFound('IFSC code not found.');
+    }
+    if (!apiResponse.ok) {
+      throw AppError.invalid('Unable to look up IFSC code right now.');
+    }
+
+    const payload = (await apiResponse.json()) as {
+      BANK?: string;
+      BRANCH?: string;
+      IFSC?: string;
+      ADDRESS?: string;
+      CITY?: string;
+      DISTRICT?: string;
+      STATE?: string;
+      MICR?: string;
+    };
+
+    sendSuccess(response, {
+      ifscCode: payload.IFSC || code,
+      bankName: payload.BANK || '',
+      branchName: payload.BRANCH || '',
+      address: payload.ADDRESS || '',
+      city: payload.CITY || '',
+      district: payload.DISTRICT || '',
+      state: payload.STATE || '',
+      micrCode: payload.MICR || '',
+    });
+  })
+);
+
+router.get(
   '/:bankId',
   asyncHandler(async (request, response) => {
     const bankId = Number(request.params.bankId);
