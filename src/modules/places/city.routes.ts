@@ -74,7 +74,7 @@ router.get(
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
 
-    const filters = ['1=1'];
+    const filters = ['ci.isPublish = 1'];
     const params: Array<string | number> = [];
 
     if (search) {
@@ -273,8 +273,8 @@ router.patch(
           : 'Active';
 
     await pool.query(
-      `UPDATE tblPlaceCity SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE city_id = ?`,
-      [nextStatus, id]
+      `UPDATE tblPlaceCity SET status = ?, isActive = ?, updatedBy = ?, updated_at = CURRENT_TIMESTAMP WHERE city_id = ? AND isPublish = 1`,
+      [nextStatus, nextStatus === 'Active' ? 1 : 0, request.user?.userId ?? null, id]
     );
     sendSuccess(response, { cityId: id, status: nextStatus }, 'City status updated');
   })
@@ -288,8 +288,8 @@ router.delete(
 
     const [deps] = await pool.query<RowDataPacket[]>(
       `SELECT
-         (SELECT COUNT(*) FROM tblPlaceRoute WHERE city_id = ? AND status = 'Active') +
-         (SELECT COUNT(*) FROM tblPlaceArea WHERE city_id = ? AND status = 'Active') AS total`,
+         (SELECT COUNT(*) FROM tblPlaceRoute WHERE city_id = ? AND isPublish = 1) +
+         (SELECT COUNT(*) FROM tblPlaceArea WHERE city_id = ? AND isPublish = 1) AS total`,
       [id, id]
     );
     if (Number(deps[0]?.total ?? 0) > 0) {
@@ -299,11 +299,11 @@ router.delete(
     }
 
     const [result] = await pool.query<ResultSetHeader>(
-      `UPDATE tblPlaceCity SET status = 'Inactive', updated_at = CURRENT_TIMESTAMP WHERE city_id = ?`,
-      [id]
+      `UPDATE tblPlaceCity SET status = 'Inactive', isActive = 0, isPublish = 0, updatedBy = ?, updated_at = CURRENT_TIMESTAMP WHERE city_id = ?`,
+      [request.user?.userId ?? null, id]
     );
     if (result.affectedRows === 0) throw AppError.notFound('City not found.');
-    sendSuccess(response, { cityId: id, status: 'Inactive' }, 'City deactivated');
+    sendSuccess(response, { cityId: id, status: 'Inactive' }, 'City deleted');
   })
 );
 

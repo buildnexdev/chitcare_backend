@@ -44,7 +44,7 @@ export const assertUniqueNameInScope = async (
   scope: Array<{ column: string; value: number }>,
   excludeId?: { column: string; value: number }
 ) => {
-  const filters: string[] = [];
+  const filters: string[] = ['isPublish = 1'];
   const params: Array<string | number> = [];
 
   for (const item of scope) {

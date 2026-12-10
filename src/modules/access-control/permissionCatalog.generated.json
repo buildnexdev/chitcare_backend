@@ -197,14 +197,14 @@
         "subModuleName": "Staff",
         "pages": [
           {
-            "pageKey": "masters-staff-management-new",
+            "pageKey": "masters-staffpage-new",
             "pageName": "Staff Creation",
-            "path": "/masters/staff-management/new"
+            "path": "/masters/staffpage/new"
           },
           {
-            "pageKey": "masters-staff-management",
+            "pageKey": "masters-staffpage",
             "pageName": "Staff Creation Entry List",
-            "path": "/masters/staff-management"
+            "path": "/masters/staffpage"
           },
           {
             "pageKey": "masters-tr-book-entries-new",
@@ -1554,9 +1554,9 @@
         "subModuleName": "Employee Management",
         "pages": [
           {
-            "pageKey": "masters-staff-management-new",
+            "pageKey": "masters-staffpage-new",
             "pageName": "Employee Registration",
-            "path": "/masters/staff-management/new"
+            "path": "/masters/staffpage/new"
           },
           {
             "pageKey": "hr-employee-information",

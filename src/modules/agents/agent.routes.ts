@@ -5,6 +5,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { nextBranchScopedCode } from '../../shared/branchCode';
 import {
   encryptField,
   lastDigits,
@@ -277,94 +278,100 @@ const upsertChildren = async (
   const accountHolderName = emptyToNull(bank.accountHolderName);
   const bankName = emptyToNull(bank.bankName);
   const ifscCode = emptyToNull(bank.ifscCode)?.toUpperCase() ?? null;
-  if (!accountHolderName || !bankName || !ifscCode) {
+  const bankProvided = Boolean(accountNumber || accountHolderName || bankName || ifscCode);
+  if (bankProvided && (!accountHolderName || !bankName || !ifscCode)) {
     throw AppError.validation('Account holder name, bank name and IFSC are required.');
   }
 
-  const [existingBank] = await connection.query<RowDataPacket[]>(
-    `SELECT bank_account_id FROM tblAgentBankAccount WHERE agent_id = ? LIMIT 1`,
-    [agentId]
-  );
-  if (existingBank[0]) {
-    await connection.query(
-      `UPDATE tblAgentBankAccount
-       SET account_holder_name = ?,
-           bank_name = ?,
-           branch_name = ?,
-           account_number_encrypted = COALESCE(?, account_number_encrypted),
-           account_number_last4 = COALESCE(?, account_number_last4),
-           ifsc_code = ?,
-           account_type = ?,
-           cancelled_cheque_file_name = ?,
-           bank_verification_status = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE agent_id = ?`,
-      [
-        accountHolderName,
-        bankName,
-        emptyToNull(bank.branchName),
-        accountNumber ? encryptField(accountNumber) : null,
-        accountNumber ? lastDigits(accountNumber, 4) : null,
-        ifscCode,
-        emptyToNull(bank.accountType) ?? 'Savings',
-        emptyToNull(bank.cancelledChequeFileName),
-        emptyToNull(bank.bankVerificationStatus) ?? 'Pending',
-        agentId,
-      ]
+  if (bankProvided) {
+    const [existingBank] = await connection.query<RowDataPacket[]>(
+      `SELECT bank_account_id FROM tblAgentBankAccount WHERE agent_id = ? LIMIT 1`,
+      [agentId]
     );
-  } else {
-    if (!accountNumber) {
-      throw AppError.validation('Account number is required.');
+    if (existingBank[0]) {
+      await connection.query(
+        `UPDATE tblAgentBankAccount
+         SET account_holder_name = ?,
+             bank_name = ?,
+             branch_name = ?,
+             account_number_encrypted = COALESCE(?, account_number_encrypted),
+             account_number_last4 = COALESCE(?, account_number_last4),
+             ifsc_code = ?,
+             account_type = ?,
+             cancelled_cheque_file_name = ?,
+             bank_verification_status = ?,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE agent_id = ?`,
+        [
+          accountHolderName,
+          bankName,
+          emptyToNull(bank.branchName),
+          accountNumber ? encryptField(accountNumber) : null,
+          accountNumber ? lastDigits(accountNumber, 4) : null,
+          ifscCode,
+          emptyToNull(bank.accountType) ?? 'Savings',
+          emptyToNull(bank.cancelledChequeFileName),
+          emptyToNull(bank.bankVerificationStatus) ?? 'Pending',
+          agentId,
+        ]
+      );
+    } else {
+      if (!accountNumber) {
+        throw AppError.validation('Account number is required.');
+      }
+      await connection.query(
+        `INSERT INTO tblAgentBankAccount (
+           agent_id, account_holder_name, bank_name, branch_name, account_number_encrypted,
+           account_number_last4, ifsc_code, account_type, cancelled_cheque_file_name, bank_verification_status
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          agentId,
+          accountHolderName,
+          bankName,
+          emptyToNull(bank.branchName),
+          encryptField(accountNumber),
+          lastDigits(accountNumber, 4),
+          ifscCode,
+          emptyToNull(bank.accountType) ?? 'Savings',
+          emptyToNull(bank.cancelledChequeFileName),
+          emptyToNull(bank.bankVerificationStatus) ?? 'Pending',
+        ]
+      );
     }
-    await connection.query(
-      `INSERT INTO tblAgentBankAccount (
-         agent_id, account_holder_name, bank_name, branch_name, account_number_encrypted,
-         account_number_last4, ifsc_code, account_type, cancelled_cheque_file_name, bank_verification_status
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        agentId,
-        accountHolderName,
-        bankName,
-        emptyToNull(bank.branchName),
-        encryptField(accountNumber),
-        lastDigits(accountNumber, 4),
-        ifscCode,
-        emptyToNull(bank.accountType) ?? 'Savings',
-        emptyToNull(bank.cancelledChequeFileName),
-        emptyToNull(bank.bankVerificationStatus) ?? 'Pending',
-      ]
-    );
   }
 
   const commission = (body.commission ?? {}) as Record<string, unknown>;
   const commissionType = emptyToNull(commission.commissionType) ?? 'Percentage';
   const collectionCommissionPercent = numOrNull(commission.collectionCommissionPercent);
   const commissionEffectiveDate = dateOrNull(commission.commissionEffectiveDate);
-  if (collectionCommissionPercent === null || !commissionEffectiveDate) {
+  const commissionProvided = collectionCommissionPercent !== null || Boolean(commissionEffectiveDate);
+  if (commissionProvided && (collectionCommissionPercent === null || !commissionEffectiveDate)) {
     throw AppError.validation('Collection commission and effective date are required.');
   }
 
-  await connection.query(
-    `UPDATE tblAgentCommissionSetting SET is_current = 0 WHERE agent_id = ?`,
-    [agentId]
-  );
-  await connection.query(
-    `INSERT INTO tblAgentCommissionSetting (
-       agent_id, commission_type, collection_commission_percent, enrollment_commission, auction_commission,
-       commission_effective_date, commission_calculation_basis, minimum_commission, maximum_commission, is_current
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-    [
-      agentId,
-      commissionType,
-      collectionCommissionPercent,
-      numOrNull(commission.enrollmentCommission),
-      numOrNull(commission.auctionCommission),
-      commissionEffectiveDate,
-      emptyToNull(commission.commissionCalculationBasis) ?? 'Collected Amount',
-      numOrNull(commission.minimumCommission),
-      numOrNull(commission.maximumCommission),
-    ]
-  );
+  if (commissionProvided) {
+    await connection.query(
+      `UPDATE tblAgentCommissionSetting SET is_current = 0 WHERE agent_id = ?`,
+      [agentId]
+    );
+    await connection.query(
+      `INSERT INTO tblAgentCommissionSetting (
+         agent_id, commission_type, collection_commission_percent, enrollment_commission, auction_commission,
+         commission_effective_date, commission_calculation_basis, minimum_commission, maximum_commission, is_current
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      [
+        agentId,
+        commissionType,
+        collectionCommissionPercent,
+        numOrNull(commission.enrollmentCommission),
+        numOrNull(commission.auctionCommission),
+        commissionEffectiveDate,
+        emptyToNull(commission.commissionCalculationBasis) ?? 'Collected Amount',
+        numOrNull(commission.minimumCommission),
+        numOrNull(commission.maximumCommission),
+      ]
+    );
+  }
 
   const documents = Array.isArray(body.documents) ? body.documents : [];
   if (documents.length > 0) {
@@ -384,6 +391,16 @@ const upsertChildren = async (
 };
 
 router.use(requireAuthentication);
+
+router.get(
+  '/lookups/next-code',
+  asyncHandler(async (request, response) => {
+    const branchId = intOrNull(request.query.branchId);
+    if (!branchId) throw AppError.invalid('branchId is required.');
+    const { prefix, code } = await nextBranchScopedCode(branchId, 'tblAgent', 'agent_code');
+    sendSuccess(response, { prefix, agentCode: code });
+  })
+);
 
 router.get(
   '/',
@@ -408,7 +425,7 @@ router.get(
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
 
-    const filters = ['1=1'];
+    const filters = ['a.isPublish = 1'];
     const params: Array<string | number> = [];
 
     if (search) {
@@ -545,7 +562,7 @@ router.get(
     }
 
     const [agentRows] = await pool.query<RowDataPacket[]>(
-      `SELECT agent_id, agent_name, agent_code FROM tblAgent WHERE agent_id = ? LIMIT 1`,
+      `SELECT agent_id, agent_name, agent_code FROM tblAgent WHERE agent_id = ? AND isPublish = 1 LIMIT 1`,
       [agentId]
     );
     if (!agentRows[0]) {
@@ -594,7 +611,7 @@ router.put(
     }
 
     const [agentRows] = await pool.query<RowDataPacket[]>(
-      `SELECT agent_id FROM tblAgent WHERE agent_id = ? LIMIT 1`,
+      `SELECT agent_id FROM tblAgent WHERE agent_id = ? AND isPublish = 1 LIMIT 1`,
       [agentId]
     );
     if (!agentRows[0]) {
@@ -701,7 +718,7 @@ router.get(
        LEFT JOIN tblAgentAddress addr ON addr.agent_id = a.agent_id
        LEFT JOIN tblAgentBankAccount bank ON bank.agent_id = a.agent_id
        LEFT JOIN tblAgentCommissionSetting cs ON cs.agent_id = a.agent_id AND cs.is_current = 1
-       WHERE a.agent_id = ?
+       WHERE a.agent_id = ? AND a.isPublish = 1
        LIMIT 1`,
       [agentId]
     );
@@ -980,7 +997,7 @@ router.post(
 
       const [dupMobile] = await connection.query<RowDataPacket[]>(
         `SELECT agent_id FROM tblAgent
-         WHERE mobile_number = ? AND agent_status <> 'Deleted'
+         WHERE mobile_number = ? AND agent_status <> 'Deleted' AND isPublish = 1
          LIMIT 1`,
         [mobileNumber]
       );
@@ -993,8 +1010,8 @@ router.post(
         `INSERT INTO tblAgent (
            agent_code, agent_type, agent_name, father_husband_name, gender, date_of_birth,
            marital_status, mobile_number, alternate_mobile, email, profile_photo_file_name,
-           joining_date, agent_status, remarks, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           joining_date, agent_status, remarks, created_by, createdBy, isPublish, isActive
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
         [
           agentCode,
           emptyToNull(body.agentType) ?? 'Individual',
@@ -1011,6 +1028,8 @@ router.post(
           agentStatus,
           emptyToNull(body.remarks),
           request.user?.userId ?? null,
+          request.user?.userId ?? null,
+          agentStatus === 'Active' ? 1 : 0,
         ]
       );
 
@@ -1063,7 +1082,7 @@ router.put(
     }
 
     const [existingRows] = await pool.query<RowDataPacket[]>(
-      `SELECT * FROM tblAgent WHERE agent_id = ? LIMIT 1`,
+      `SELECT * FROM tblAgent WHERE agent_id = ? AND isPublish = 1 LIMIT 1`,
       [agentId]
     );
     if (!existingRows[0]) {
@@ -1090,6 +1109,8 @@ router.put(
              joining_date = ?,
              agent_status = ?,
              remarks = ?,
+             isActive = ?,
+             updatedBy = ?,
              updated_at = CURRENT_TIMESTAMP
          WHERE agent_id = ?`,
         [
@@ -1106,6 +1127,8 @@ router.put(
           joiningDate,
           agentStatus,
           emptyToNull(body.remarks),
+          agentStatus === 'Active' ? 1 : 0,
+          request.user?.userId ?? null,
           agentId,
         ]
       );
@@ -1150,8 +1173,10 @@ router.patch(
     try {
       await connection.beginTransaction();
       await connection.query(
-        `UPDATE tblAgent SET agent_status = 'Active', updated_at = CURRENT_TIMESTAMP WHERE agent_id = ?`,
-        [agentId]
+        `UPDATE tblAgent
+         SET agent_status = 'Active', isActive = 1, updatedBy = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE agent_id = ?`,
+        [request.user?.userId ?? null, agentId]
       );
       await writeStatusHistory(
         connection,
@@ -1192,8 +1217,10 @@ router.patch(
     try {
       await connection.beginTransaction();
       await connection.query(
-        `UPDATE tblAgent SET agent_status = 'Inactive', updated_at = CURRENT_TIMESTAMP WHERE agent_id = ?`,
-        [agentId]
+        `UPDATE tblAgent
+         SET agent_status = 'Inactive', isActive = 0, updatedBy = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE agent_id = ?`,
+        [request.user?.userId ?? null, agentId]
       );
       await writeStatusHistory(
         connection,
@@ -1205,6 +1232,51 @@ router.patch(
       );
       await connection.commit();
       sendSuccess(response, { agentId, agentStatus: 'Inactive' }, 'Agent deactivated');
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.delete(
+  '/:agentId',
+  asyncHandler(async (request, response) => {
+    const agentId = Number(request.params.agentId);
+    if (!Number.isInteger(agentId) || agentId < 1) {
+      throw AppError.invalid('Invalid agentId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT agent_id, agent_status FROM tblAgent WHERE agent_id = ? AND isPublish = 1 LIMIT 1`,
+      [agentId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Agent not found.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(
+        `UPDATE tblAgent
+         SET agent_status = 'Deleted', isPublish = 0, isActive = 0, updatedBy = ?,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE agent_id = ?`,
+        [request.user?.userId ?? null, agentId]
+      );
+      await writeStatusHistory(
+        connection,
+        agentId,
+        rows[0].agent_status,
+        'Deleted',
+        request.user?.userId ?? null,
+        'Agent deleted'
+      );
+      await connection.commit();
+      sendNoData(response, 'Agent deleted');
     } catch (error) {
       await connection.rollback();
       throw error;

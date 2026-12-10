@@ -69,7 +69,7 @@ router.get(
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
 
-    const filters = ['1=1'];
+    const filters = ['s.isPublish = 1'];
     const params: Array<string | number> = [];
 
     if (search) {
@@ -133,7 +133,7 @@ router.get(
     }
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT * FROM tblSuitCause WHERE suit_cause_id = ? LIMIT 1`,
+      `SELECT * FROM tblSuitCause WHERE suit_cause_id = ? AND isPublish = 1 LIMIT 1`,
       [suitCauseId]
     );
 
@@ -165,14 +165,17 @@ router.post(
 
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblSuitCause (
-           suit_cause_code, suit_cause_name, description, status, created_by
-         ) VALUES (?, ?, ?, ?, ?)`,
+           suit_cause_code, suit_cause_name, description, status, created_by,
+           createdBy, isActive, isPublish
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
         [
           suitCauseCode,
           suitCauseName,
           emptyToNull(body.description),
           parseStatus(body.status, 'Active'),
           request.user?.userId ?? null,
+          request.user?.userId ?? null,
+          parseStatus(body.status, 'Active') === 'Active' ? 1 : 0,
         ]
       );
 
@@ -220,13 +223,17 @@ router.put(
              suit_cause_name = ?,
              description = ?,
              status = ?,
+             isActive = ?,
+             updatedBy = ?,
              updated_at = CURRENT_TIMESTAMP
-         WHERE suit_cause_id = ?`,
+         WHERE suit_cause_id = ? AND isPublish = 1`,
         [
           suitCauseCode,
           suitCauseName,
           emptyToNull(body.description),
           parseStatus(body.status, 'Active'),
+          parseStatus(body.status, 'Active') === 'Active' ? 1 : 0,
+          request.user?.userId ?? null,
           suitCauseId,
         ]
       );
@@ -255,7 +262,8 @@ router.patch(
     }
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT suit_cause_id, status FROM tblSuitCause WHERE suit_cause_id = ? LIMIT 1`,
+      `SELECT suit_cause_id, status FROM tblSuitCause
+       WHERE suit_cause_id = ? AND isPublish = 1 LIMIT 1`,
       [suitCauseId]
     );
     if (!rows[0]) {
@@ -264,8 +272,10 @@ router.patch(
 
     const nextStatus = rows[0].status === 'Active' ? 'Inactive' : 'Active';
     await pool.query(
-      `UPDATE tblSuitCause SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE suit_cause_id = ?`,
-      [nextStatus, suitCauseId]
+      `UPDATE tblSuitCause
+       SET status = ?, isActive = ?, updatedBy = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE suit_cause_id = ?`,
+      [nextStatus, nextStatus === 'Active' ? 1 : 0, request.user?.userId ?? null, suitCauseId]
     );
 
     sendSuccess(
@@ -286,7 +296,7 @@ router.delete(
 
     const [deps] = await pool.query<RowDataPacket[]>(
       `SELECT COUNT(*) AS total FROM tblSuitFile
-       WHERE suit_cause_id = ? AND status = 'Active'`,
+       WHERE suit_cause_id = ? AND status = 'Active' AND isPublish = 1`,
       [suitCauseId]
     );
     if (Number(deps[0]?.total ?? 0) > 0) {
@@ -297,16 +307,17 @@ router.delete(
 
     const [result] = await pool.query<ResultSetHeader>(
       `UPDATE tblSuitCause
-       SET status = 'Inactive', updated_at = CURRENT_TIMESTAMP
-       WHERE suit_cause_id = ?`,
-      [suitCauseId]
+       SET status = 'Inactive', isActive = 0, isPublish = 0, updatedBy = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE suit_cause_id = ? AND isPublish = 1`,
+      [request.user?.userId ?? null, suitCauseId]
     );
 
     if (result.affectedRows === 0) {
       throw AppError.notFound('Suit cause not found.');
     }
 
-    sendSuccess(response, { suitCauseId, status: 'Inactive' }, 'Suit cause deactivated');
+    sendSuccess(response, { suitCauseId }, 'Suit cause deleted');
   })
 );
 

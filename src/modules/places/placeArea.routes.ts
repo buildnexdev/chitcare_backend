@@ -144,7 +144,7 @@ router.get(
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
 
-    const filters = ['1=1'];
+    const filters = ['a.isPublish = 1'];
     const params: Array<string | number> = [];
 
     if (search) {
@@ -386,8 +386,8 @@ router.patch(
           : 'Active';
 
     await pool.query(
-      `UPDATE tblPlaceArea SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE area_id = ?`,
-      [nextStatus, id]
+      `UPDATE tblPlaceArea SET status = ?, isActive = ?, updatedBy = ?, updated_at = CURRENT_TIMESTAMP WHERE area_id = ? AND isPublish = 1`,
+      [nextStatus, nextStatus === 'Active' ? 1 : 0, request.user?.userId ?? null, id]
     );
     sendSuccess(response, { areaId: id, status: nextStatus }, 'Place area status updated');
   })
@@ -400,8 +400,8 @@ router.delete(
     if (!Number.isInteger(id) || id < 1) throw AppError.invalid('Invalid area id.');
 
     const [result] = await pool.query<ResultSetHeader>(
-      `UPDATE tblPlaceArea SET status = 'Inactive', updated_at = CURRENT_TIMESTAMP WHERE area_id = ?`,
-      [id]
+      `UPDATE tblPlaceArea SET status = 'Inactive', isActive = 0, isPublish = 0, updatedBy = ?, updated_at = CURRENT_TIMESTAMP WHERE area_id = ?`,
+      [request.user?.userId ?? null, id]
     );
     if (result.affectedRows === 0) throw AppError.notFound('Place area not found.');
     sendSuccess(response, { areaId: id, status: 'Inactive' }, 'Place area deactivated');

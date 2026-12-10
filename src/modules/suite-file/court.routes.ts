@@ -54,7 +54,7 @@ const assertCourtUniques = async (
   excludeCourtId?: number
 ) => {
   const nameParams: Array<string | number> = [courtName.toLowerCase()];
-  let nameSql = `SELECT court_id FROM tblCourt WHERE LOWER(TRIM(court_name)) = ?`;
+  let nameSql = `SELECT court_id FROM tblCourt WHERE LOWER(TRIM(court_name)) = ? AND isPublish = 1`;
   if (excludeCourtId) {
     nameSql += ' AND court_id <> ?';
     nameParams.push(excludeCourtId);
@@ -65,7 +65,7 @@ const assertCourtUniques = async (
   }
 
   const shortParams: Array<string | number> = [branchId, courtShort];
-  let shortSql = `SELECT court_id FROM tblCourt WHERE branch_id = ? AND court_short = ?`;
+  let shortSql = `SELECT court_id FROM tblCourt WHERE branch_id = ? AND court_short = ? AND isPublish = 1`;
   if (excludeCourtId) {
     shortSql += ' AND court_id <> ?';
     shortParams.push(excludeCourtId);
@@ -116,7 +116,7 @@ router.get(
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
 
-    const filters = ['1=1'];
+    const filters = ['c.isPublish = 1'];
     const params: Array<string | number> = [];
 
     if (search) {
@@ -208,7 +208,7 @@ router.get(
        FROM tblCourt c
        LEFT JOIN tblBranch b ON b.branchID = c.branch_id
        ${cityJoin}
-       WHERE c.court_id = ?
+       WHERE c.court_id = ? AND c.isPublish = 1
        LIMIT 1`,
       [courtId]
     );
@@ -248,8 +248,9 @@ router.post(
 
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblCourt (
-           court_code, court_name, court_short, branch_id, city_id, city_name, status, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+           court_code, court_name, court_short, branch_id, city_id, city_name, status, created_by,
+           createdBy, isActive, isPublish
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
         [
           courtCode,
           courtName,
@@ -259,6 +260,8 @@ router.post(
           cityName,
           parseStatus(body.status, 'Active'),
           request.user?.userId ?? null,
+          request.user?.userId ?? null,
+          parseStatus(body.status, 'Active') === 'Active' ? 1 : 0,
         ]
       );
 
@@ -315,8 +318,10 @@ router.put(
              city_id = ?,
              city_name = ?,
              status = ?,
+             isActive = ?,
+             updatedBy = ?,
              updated_at = CURRENT_TIMESTAMP
-         WHERE court_id = ?`,
+         WHERE court_id = ? AND isPublish = 1`,
         [
           courtCode,
           courtName,
@@ -325,6 +330,8 @@ router.put(
           intOrNull(body.cityId),
           cityName,
           parseStatus(body.status, 'Active'),
+          parseStatus(body.status, 'Active') === 'Active' ? 1 : 0,
+          request.user?.userId ?? null,
           courtId,
         ]
       );
@@ -353,7 +360,7 @@ router.patch(
     }
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT court_id, status FROM tblCourt WHERE court_id = ? LIMIT 1`,
+      `SELECT court_id, status FROM tblCourt WHERE court_id = ? AND isPublish = 1 LIMIT 1`,
       [courtId]
     );
     if (!rows[0]) {
@@ -362,8 +369,10 @@ router.patch(
 
     const nextStatus = rows[0].status === 'Active' ? 'Inactive' : 'Active';
     await pool.query(
-      `UPDATE tblCourt SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE court_id = ?`,
-      [nextStatus, courtId]
+      `UPDATE tblCourt
+       SET status = ?, isActive = ?, updatedBy = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE court_id = ?`,
+      [nextStatus, nextStatus === 'Active' ? 1 : 0, request.user?.userId ?? null, courtId]
     );
 
     sendSuccess(
@@ -384,7 +393,7 @@ router.delete(
 
     const [deps] = await pool.query<RowDataPacket[]>(
       `SELECT COUNT(*) AS total FROM tblSuitFile
-       WHERE court_id = ? AND status = 'Active'`,
+       WHERE court_id = ? AND status = 'Active' AND isPublish = 1`,
       [courtId]
     );
     if (Number(deps[0]?.total ?? 0) > 0) {
@@ -395,16 +404,17 @@ router.delete(
 
     const [result] = await pool.query<ResultSetHeader>(
       `UPDATE tblCourt
-       SET status = 'Inactive', updated_at = CURRENT_TIMESTAMP
-       WHERE court_id = ?`,
-      [courtId]
+       SET status = 'Inactive', isActive = 0, isPublish = 0, updatedBy = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE court_id = ? AND isPublish = 1`,
+      [request.user?.userId ?? null, courtId]
     );
 
     if (result.affectedRows === 0) {
       throw AppError.notFound('Court not found.');
     }
 
-    sendSuccess(response, { courtId, status: 'Inactive' }, 'Court deactivated');
+    sendSuccess(response, { courtId }, 'Court deleted');
   })
 );
 

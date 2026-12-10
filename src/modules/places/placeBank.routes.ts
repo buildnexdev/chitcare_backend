@@ -50,7 +50,7 @@ router.get(
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
 
-    const filters = ['1=1'];
+    const filters = ['isPublish = 1'];
     const params: Array<string | number> = [];
 
     const nameFilter = bankName || search;
@@ -211,8 +211,8 @@ router.patch(
           : 'Active';
 
     await pool.query(
-      `UPDATE tblPlaceBank SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE bank_id = ?`,
-      [nextStatus, id]
+      `UPDATE tblPlaceBank SET status = ?, isActive = ?, updatedBy = ?, updated_at = CURRENT_TIMESTAMP WHERE bank_id = ? AND isPublish = 1`,
+      [nextStatus, nextStatus === 'Active' ? 1 : 0, request.user?.userId ?? null, id]
     );
     sendSuccess(response, { bankId: id, status: nextStatus }, 'Place bank status updated');
   })
@@ -225,8 +225,8 @@ router.delete(
     if (!Number.isInteger(id) || id < 1) throw AppError.invalid('Invalid bank id.');
 
     const [result] = await pool.query<ResultSetHeader>(
-      `UPDATE tblPlaceBank SET status = 'Inactive', updated_at = CURRENT_TIMESTAMP WHERE bank_id = ?`,
-      [id]
+      `UPDATE tblPlaceBank SET status = 'Inactive', isActive = 0, isPublish = 0, updatedBy = ?, updated_at = CURRENT_TIMESTAMP WHERE bank_id = ?`,
+      [request.user?.userId ?? null, id]
     );
     if (result.affectedRows === 0) throw AppError.notFound('Place bank not found.');
     sendSuccess(response, { bankId: id, status: 'Inactive' }, 'Place bank deactivated');

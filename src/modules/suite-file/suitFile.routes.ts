@@ -170,7 +170,7 @@ router.get(
     const pageSize = Math.min(200, Math.max(1, Number(request.query.pageSize ?? 50) || 50));
     const offset = (page - 1) * pageSize;
 
-    const filters = [`sf.status = 'Active'`];
+    const filters = [`sf.status = 'Active'`, 'sf.isPublish = 1'];
     const params: Array<string | number> = [];
 
     if (search) {
@@ -238,7 +238,7 @@ router.get(
       throw AppError.invalid('Invalid suitFileId.');
     }
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT ${detailSelect} ${detailJoins} WHERE sf.suit_file_id = ? LIMIT 1`,
+      `SELECT ${detailSelect} ${detailJoins} WHERE sf.suit_file_id = ? AND sf.isPublish = 1 LIMIT 1`,
       [suitFileId]
     );
     if (!rows[0]) throw AppError.notFound('Suit file not found.');
@@ -316,8 +316,8 @@ router.post(
          paid_up_to, chit_amount, less_paid, less_at_credit, previous_due, interest_amount,
          legal_notice_date, case_status, document_suit_agreement, document_payment_statement,
          document_legal_notice, document_court_filing, document_other, legal_handover_id, remarks,
-         status, created_by
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?)`,
+         status, created_by, createdBy, isActive, isPublish
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?, ?, 1, 1)`,
       [
         suitFileCode,
         branchId,
@@ -353,6 +353,7 @@ router.post(
         intOrNull(body.legalHandoverId),
         emptyToNull(body.remarks),
         request.user?.userId ?? null,
+        request.user?.userId ?? null,
       ]
     );
 
@@ -372,7 +373,7 @@ router.put(
       throw AppError.invalid('Invalid suitFileId.');
     }
     const [existingRows] = await pool.query<RowDataPacket[]>(
-      `SELECT * FROM tblSuitFile WHERE suit_file_id = ? LIMIT 1`,
+      `SELECT * FROM tblSuitFile WHERE suit_file_id = ? AND isPublish = 1 LIMIT 1`,
       [suitFileId]
     );
     if (!existingRows[0]) throw AppError.notFound('Suit file not found.');
@@ -440,7 +441,7 @@ router.put(
          less_paid = ?, less_at_credit = ?, previous_due = ?, interest_amount = ?,
          legal_notice_date = ?, case_status = ?, document_suit_agreement = ?,
          document_payment_statement = ?, document_legal_notice = ?, document_court_filing = ?,
-         document_other = ?, legal_handover_id = ?, remarks = ?
+         document_other = ?, legal_handover_id = ?, remarks = ?, updatedBy = ?
        WHERE suit_file_id = ?`,
       [
         branchId,
@@ -477,6 +478,7 @@ router.put(
         emptyToNull(body.documentOther),
         intOrNull(body.legalHandoverId),
         emptyToNull(body.remarks),
+        request.user?.userId ?? null,
         suitFileId,
       ]
     );
@@ -514,8 +516,10 @@ router.delete(
       throw AppError.invalid('Invalid suitFileId.');
     }
     const [result] = await pool.query<ResultSetHeader>(
-      `UPDATE tblSuitFile SET status = 'Inactive' WHERE suit_file_id = ?`,
-      [suitFileId]
+      `UPDATE tblSuitFile
+       SET status = 'Inactive', isActive = 0, isPublish = 0, updatedBy = ?
+       WHERE suit_file_id = ? AND isPublish = 1`,
+      [request.user?.userId ?? null, suitFileId]
     );
     if (!result.affectedRows) throw AppError.notFound('Suit file not found.');
     sendSuccess(response, { suitFileId }, 'Suit file deleted');

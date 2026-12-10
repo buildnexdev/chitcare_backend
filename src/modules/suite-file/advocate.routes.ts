@@ -49,7 +49,7 @@ const assertBranch = async (branchId: number) => {
 
 const assertAdvocateNameUnique = async (advocateName: string, excludeId?: number) => {
   const params: Array<string | number> = [advocateName.toLowerCase()];
-  let sql = `SELECT advocate_id FROM tblAdvocate WHERE LOWER(TRIM(advocate_name)) = ?`;
+  let sql = `SELECT advocate_id FROM tblAdvocate WHERE LOWER(TRIM(advocate_name)) = ? AND isPublish = 1`;
   if (excludeId) {
     sql += ' AND advocate_id <> ?';
     params.push(excludeId);
@@ -138,7 +138,7 @@ router.get(
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
 
-    const filters = ['1=1'];
+    const filters = ['a.isPublish = 1'];
     const params: Array<string | number> = [];
 
     if (search) {
@@ -234,7 +234,7 @@ router.get(
        FROM tblAdvocate a
        LEFT JOIN tblBranch b ON b.branchID = a.branch_id
        ${cityJoin}
-       WHERE a.advocate_id = ?
+       WHERE a.advocate_id = ? AND a.isPublish = 1
        LIMIT 1`,
       [advocateId]
     );
@@ -278,8 +278,8 @@ router.post(
            advocate_code, advocate_name, advocate_short, branch_id, appointment_date,
            city_id, city_name, address, address1, address2, address3,
            phone_off1, phone_off2, phone_res1, phone_res2, mobile, email,
-           status, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           status, created_by, createdBy, isActive, isPublish
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
         [
           advocateCode,
           advocateName,
@@ -300,6 +300,8 @@ router.post(
           contact.email,
           parseStatus(body.status, 'Active'),
           request.user?.userId ?? null,
+          request.user?.userId ?? null,
+          parseStatus(body.status, 'Active') === 'Active' ? 1 : 0,
         ]
       );
 
@@ -368,8 +370,10 @@ router.put(
              mobile = ?,
              email = ?,
              status = ?,
+             isActive = ?,
+             updatedBy = ?,
              updated_at = CURRENT_TIMESTAMP
-         WHERE advocate_id = ?`,
+         WHERE advocate_id = ? AND isPublish = 1`,
         [
           advocateCode,
           advocateName,
@@ -389,6 +393,8 @@ router.put(
           contact.mobile,
           contact.email,
           parseStatus(body.status, 'Active'),
+          parseStatus(body.status, 'Active') === 'Active' ? 1 : 0,
+          request.user?.userId ?? null,
           advocateId,
         ]
       );
@@ -417,7 +423,7 @@ router.patch(
     }
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT advocate_id, status FROM tblAdvocate WHERE advocate_id = ? LIMIT 1`,
+      `SELECT advocate_id, status FROM tblAdvocate WHERE advocate_id = ? AND isPublish = 1 LIMIT 1`,
       [advocateId]
     );
     if (!rows[0]) {
@@ -426,8 +432,10 @@ router.patch(
 
     const nextStatus = rows[0].status === 'Active' ? 'Inactive' : 'Active';
     await pool.query(
-      `UPDATE tblAdvocate SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE advocate_id = ?`,
-      [nextStatus, advocateId]
+      `UPDATE tblAdvocate
+       SET status = ?, isActive = ?, updatedBy = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE advocate_id = ?`,
+      [nextStatus, nextStatus === 'Active' ? 1 : 0, request.user?.userId ?? null, advocateId]
     );
 
     sendSuccess(
@@ -448,9 +456,10 @@ router.delete(
 
     const [deps] = await pool.query<RowDataPacket[]>(
       `SELECT
-         (SELECT COUNT(*) FROM tblSuitFile WHERE advocate_id = ? AND status = 'Active') +
+         (SELECT COUNT(*) FROM tblSuitFile
+          WHERE advocate_id = ? AND status = 'Active' AND isPublish = 1) +
          (SELECT COUNT(*) FROM tblLegalHandover
-          WHERE assigned_advocate_id = ? AND status = 'Active') AS total`,
+          WHERE assigned_advocate_id = ? AND status = 'Active' AND isPublish = 1) AS total`,
       [advocateId, advocateId]
     );
     if (Number(deps[0]?.total ?? 0) > 0) {
@@ -461,16 +470,17 @@ router.delete(
 
     const [result] = await pool.query<ResultSetHeader>(
       `UPDATE tblAdvocate
-       SET status = 'Inactive', updated_at = CURRENT_TIMESTAMP
-       WHERE advocate_id = ?`,
-      [advocateId]
+       SET status = 'Inactive', isActive = 0, isPublish = 0, updatedBy = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE advocate_id = ? AND isPublish = 1`,
+      [request.user?.userId ?? null, advocateId]
     );
 
     if (result.affectedRows === 0) {
       throw AppError.notFound('Advocate not found.');
     }
 
-    sendSuccess(response, { advocateId, status: 'Inactive' }, 'Advocate deactivated');
+    sendSuccess(response, { advocateId }, 'Advocate deleted');
   })
 );
 

@@ -143,7 +143,7 @@ router.get(
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
 
-    const filters = ['1=1'];
+    const filters = ['r.isPublish = 1'];
     const params: Array<string | number> = [];
 
     if (search) {
@@ -360,8 +360,8 @@ router.patch(
           : 'Active';
 
     await pool.query(
-      `UPDATE tblPlaceRoute SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE route_id = ?`,
-      [nextStatus, id]
+      `UPDATE tblPlaceRoute SET status = ?, isActive = ?, updatedBy = ?, updated_at = CURRENT_TIMESTAMP WHERE route_id = ? AND isPublish = 1`,
+      [nextStatus, nextStatus === 'Active' ? 1 : 0, request.user?.userId ?? null, id]
     );
     sendSuccess(response, { routeId: id, status: nextStatus }, 'Place route status updated');
   })
@@ -382,8 +382,8 @@ router.delete(
     }
 
     const [result] = await pool.query<ResultSetHeader>(
-      `UPDATE tblPlaceRoute SET status = 'Inactive', updated_at = CURRENT_TIMESTAMP WHERE route_id = ?`,
-      [id]
+      `UPDATE tblPlaceRoute SET status = 'Inactive', isActive = 0, isPublish = 0, updatedBy = ?, updated_at = CURRENT_TIMESTAMP WHERE route_id = ?`,
+      [request.user?.userId ?? null, id]
     );
     if (result.affectedRows === 0) throw AppError.notFound('Place route not found.');
     sendSuccess(response, { routeId: id, status: 'Inactive' }, 'Place route deactivated');

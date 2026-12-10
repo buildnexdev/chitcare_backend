@@ -421,6 +421,268 @@ router.get(
   })
 );
 
+const monthsElapsedSince = (start: Date, today: Date) =>
+  (today.getFullYear() - start.getFullYear()) * 12 +
+  (today.getMonth() - start.getMonth()) +
+  (today.getDate() >= start.getDate() ? 1 : 0);
+
+const addMonths = (start: Date, months: number) => {
+  const next = new Date(start);
+  next.setMonth(next.getMonth() + months);
+  return next.toISOString().slice(0, 10);
+};
+
+router.get(
+  '/lookups/account-statement/:groupId',
+  asyncHandler(async (request, response) => {
+    const groupId = Number(request.params.groupId);
+    if (!Number.isInteger(groupId) || groupId < 1) {
+      throw AppError.invalid('Invalid groupId.');
+    }
+
+    const [groupRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         g.group_id, g.group_code, g.group_name, g.branch_id, g.number_of_members,
+         g.group_status, g.group_start_date,
+         b.branchName AS branch_name,
+         gf.total_chit_value, gf.monthly_subscription_amount, gf.chit_duration_months,
+         gf.commission_percentage, gf.foreman_commission
+       FROM tblChitGroup g
+       LEFT JOIN tblBranch b ON b.branchID = g.branch_id
+       LEFT JOIN tblChitGroupFinancial gf ON gf.group_id = g.group_id
+       WHERE g.group_id = ?
+       LIMIT 1`,
+      [groupId]
+    );
+    const group = groupRows[0];
+    if (!group) throw AppError.notFound('Chit group not found.');
+
+    const chitValue = Number(group.total_chit_value ?? 0);
+    const monthlySubscription = Number(group.monthly_subscription_amount ?? 0);
+    const totalTickets = Number(group.number_of_members ?? 0);
+    const duration = Number(group.chit_duration_months ?? 0) || totalTickets;
+
+    const [memberRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         gm.group_member_id, gm.ticket_number, gm.member_status, gm.enrollment_date,
+         gm.subscription_amount,
+         m.member_code, m.mobile_number,
+         COALESCE(NULLIF(TRIM(m.member_name), ''), CONCAT('Member #', gm.member_id)) AS member_name
+       FROM tblChitGroupMember gm
+       LEFT JOIN tblMember m ON m.member_id = gm.member_id
+       WHERE gm.group_id = ?
+       ORDER BY CAST(gm.ticket_number AS UNSIGNED), gm.ticket_number, gm.group_member_id`,
+      [groupId]
+    );
+
+    let auctionRows: RowDataPacket[] = [];
+    try {
+      [auctionRows] = await pool.query<RowDataPacket[]>(
+        `SELECT auction_entry_id, group_member_id, ticket_number, bidder_name, auction_no,
+                installment_no, auction_date, due_date, bid_amount, bid_payable,
+                company_commission, dividend_payable, dividend, net_payable,
+                prized_subscriber_name
+         FROM tblAuctionEntry
+         WHERE group_id = ? AND status = 'Active'
+         ORDER BY auction_no ASC, auction_entry_id ASC`,
+        [groupId]
+      );
+    } catch {
+      auctionRows = [];
+    }
+
+    let receiptRows: RowDataPacket[] = [];
+    try {
+      [receiptRows] = await pool.query<RowDataPacket[]>(
+        `SELECT receipt_id, receipt_number, receipt_date, group_member_id, ticket_number,
+                subscriber_name, payment_mode, receipt_amount, subscription_amount,
+                total_charges, discount, installment_from, installment_to
+         FROM tblReceipt
+         WHERE group_id = ? AND status = 'Active'
+         ORDER BY receipt_date ASC, receipt_id ASC`,
+        [groupId]
+      );
+    } catch {
+      receiptRows = [];
+    }
+
+    const auctionByInstallment = new Map<number, RowDataPacket>();
+    for (const row of auctionRows) {
+      const no = Number(row.installment_no ?? row.auction_no ?? 0);
+      if (no > 0 && !auctionByInstallment.has(no)) auctionByInstallment.set(no, row);
+    }
+
+    const startDate = group.group_start_date ? new Date(group.group_start_date) : null;
+    const lastAuctionNo = auctionRows.reduce(
+      (max, row) => Math.max(max, Number(row.installment_no ?? row.auction_no ?? 0)),
+      0
+    );
+    const elapsed = startDate ? monthsElapsedSince(startDate, new Date()) : 0;
+    const installmentsDue = Math.min(duration, Math.max(lastAuctionNo, elapsed, 0));
+
+    const activeMembers = memberRows.filter((row) => row.member_status !== 'Withdrawn');
+    const memberCount = activeMembers.length;
+
+    const collectedByInstallment = new Map<number, number>();
+    let unallocatedCollection = 0;
+    for (const row of receiptRows) {
+      const amount = Number(row.subscription_amount ?? 0);
+      const from = Number(row.installment_from ?? 0);
+      const to = Number(row.installment_to ?? from);
+      if (from > 0 && to >= from) {
+        const share = amount / (to - from + 1);
+        for (let n = from; n <= to; n += 1) {
+          collectedByInstallment.set(n, (collectedByInstallment.get(n) ?? 0) + share);
+        }
+      } else {
+        unallocatedCollection += amount;
+      }
+    }
+
+    const dividendFor = (n: number) => Number(auctionByInstallment.get(n)?.dividend ?? 0);
+
+    const installments = Array.from({ length: duration }, (_, index) => {
+      const n = index + 1;
+      const auction = auctionByInstallment.get(n);
+      const dividend = dividendFor(n);
+      const netPayable = auction ? Number(auction.net_payable ?? 0) : monthlySubscription;
+      const isDue = n <= installmentsDue;
+      const demand = isDue ? netPayable * memberCount : 0;
+      const collected = collectedByInstallment.get(n) ?? 0;
+      return {
+        installmentNo: n,
+        dueDate: auction?.due_date
+          ? String(auction.due_date).slice(0, 10)
+          : startDate
+            ? addMonths(startDate, index)
+            : null,
+        auctionDate: auction?.auction_date ? String(auction.auction_date).slice(0, 10) : null,
+        prizedTicket: auction?.ticket_number ?? null,
+        prizedSubscriber: auction
+          ? auction.prized_subscriber_name || auction.bidder_name || null
+          : null,
+        bidAmount: auction ? Number(auction.bid_amount ?? 0) : 0,
+        prizeAmount: auction ? Number(auction.bid_payable ?? 0) : 0,
+        companyCommission: auction ? Number(auction.company_commission ?? 0) : 0,
+        dividendPayable: auction ? Number(auction.dividend_payable ?? 0) : 0,
+        dividend,
+        netPayable,
+        demand,
+        collected,
+        balance: demand - collected,
+        status: auction ? 'Auctioned' : isDue ? 'Due' : 'Upcoming',
+      };
+    });
+
+    const prizedByMember = new Map<number, RowDataPacket>();
+    for (const row of auctionRows) {
+      if (row.group_member_id) prizedByMember.set(Number(row.group_member_id), row);
+    }
+
+    const paidByMember = new Map<number, { paid: number; receipts: number; lastDate: string | null }>();
+    for (const row of receiptRows) {
+      if (!row.group_member_id) continue;
+      const key = Number(row.group_member_id);
+      const entry = paidByMember.get(key) ?? { paid: 0, receipts: 0, lastDate: null };
+      entry.paid += Number(row.subscription_amount ?? 0);
+      entry.receipts += 1;
+      entry.lastDate = row.receipt_date ? String(row.receipt_date).slice(0, 10) : entry.lastDate;
+      paidByMember.set(key, entry);
+    }
+
+    let totalDividendDue = 0;
+    for (let n = 1; n <= installmentsDue; n += 1) totalDividendDue += dividendFor(n);
+
+    const subscribers = memberRows.map((row) => {
+      const id = Number(row.group_member_id);
+      const subscription = Number(row.subscription_amount ?? monthlySubscription);
+      const withdrawn = row.member_status === 'Withdrawn';
+      const demand = withdrawn ? 0 : subscription * installmentsDue - totalDividendDue;
+      const paidEntry = paidByMember.get(id);
+      const paid = paidEntry?.paid ?? 0;
+      const prized = prizedByMember.get(id);
+      return {
+        groupMemberId: id,
+        ticketNumber: row.ticket_number ?? null,
+        memberCode: row.member_code ?? null,
+        memberName: row.member_name ?? '',
+        mobileNumber: row.mobile_number ?? null,
+        memberStatus: row.member_status ?? null,
+        subscriptionAmount: subscription,
+        demand,
+        dividendEarned: withdrawn ? 0 : totalDividendDue,
+        paid,
+        balance: demand - paid,
+        receiptCount: paidEntry?.receipts ?? 0,
+        lastReceiptDate: paidEntry?.lastDate ?? null,
+        prized: Boolean(prized),
+        prizedAuctionNo: prized ? Number(prized.auction_no ?? 0) : null,
+        prizeAmount: prized ? Number(prized.bid_payable ?? 0) : null,
+      };
+    });
+
+    const receipts = receiptRows
+      .slice()
+      .reverse()
+      .slice(0, 500)
+      .map((row) => ({
+        receiptId: Number(row.receipt_id),
+        receiptNumber: row.receipt_number ?? '',
+        receiptDate: row.receipt_date ? String(row.receipt_date).slice(0, 10) : null,
+        ticketNumber: row.ticket_number ?? null,
+        subscriberName: row.subscriber_name ?? '',
+        paymentMode: row.payment_mode ?? null,
+        receiptAmount: Number(row.receipt_amount ?? 0),
+        subscriptionAmount: Number(row.subscription_amount ?? 0),
+        charges: Number(row.total_charges ?? 0),
+        discount: Number(row.discount ?? 0),
+        installmentFrom: row.installment_from != null ? Number(row.installment_from) : null,
+        installmentTo: row.installment_to != null ? Number(row.installment_to) : null,
+      }));
+
+    const sum = <T>(items: T[], pick: (item: T) => number) =>
+      items.reduce((total, item) => total + pick(item), 0);
+
+    const totalDemand = sum(installments, (item) => item.demand);
+    const totalCollected = sum(receiptRows, (row) => Number(row.subscription_amount ?? 0));
+
+    sendSuccess(response, {
+      group: {
+        groupId: Number(group.group_id),
+        groupCode: group.group_code ?? null,
+        groupName: group.group_name ?? null,
+        branchName: group.branch_name ?? null,
+        groupStatus: group.group_status ?? null,
+        startDate: group.group_start_date ? String(group.group_start_date).slice(0, 10) : null,
+        chitValue,
+        monthlySubscription,
+        duration,
+        totalTickets,
+        enrolled: memberCount,
+        commissionPercentage: Number(group.commission_percentage ?? 0),
+      },
+      summary: {
+        installmentsDue,
+        auctionsHeld: auctionRows.length,
+        prizedCount: prizedByMember.size,
+        nonPrizedCount: Math.max(0, memberCount - prizedByMember.size),
+        totalDemand,
+        totalCollected,
+        unallocatedCollection,
+        outstanding: totalDemand - totalCollected,
+        totalBidAmount: sum(auctionRows, (row) => Number(row.bid_amount ?? 0)),
+        totalPrizeAmount: sum(auctionRows, (row) => Number(row.bid_payable ?? 0)),
+        totalCommission: sum(auctionRows, (row) => Number(row.company_commission ?? 0)),
+        totalDividend: sum(auctionRows, (row) => Number(row.dividend_payable ?? 0)),
+        receiptCount: receiptRows.length,
+      },
+      installments,
+      subscribers,
+      receipts,
+    });
+  })
+);
+
 router.get(
   '/',
   asyncHandler(async (request, response) => {

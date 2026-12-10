@@ -128,6 +128,45 @@ async function upsertUserPassword(
   );
 }
 
+async function assertRoleAvailable(roleId: number | null): Promise<void> {
+  if (!roleId) return;
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT roleID FROM tblRole WHERE roleID = ? AND isActive = 1 LIMIT 1`,
+    [roleId]
+  );
+  if (!rows[0]) {
+    throw AppError.validation('Selected role is not available. Please choose another role.');
+  }
+}
+
+async function syncStaffRole(
+  conn: Awaited<ReturnType<typeof pool.getConnection>>,
+  userID: number,
+  roleId: number | null,
+  branchID: number | null,
+  actorId: number | null
+) {
+  if (!roleId) return;
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT assignment_id FROM tblUserRoleAssignment
+     WHERE user_id = ? AND status = 'Active'
+     ORDER BY assignment_id DESC LIMIT 1`,
+    [userID]
+  );
+  if (rows[0]) {
+    await conn.query(
+      `UPDATE tblUserRoleAssignment SET role_id = ?, branch_id = ? WHERE assignment_id = ?`,
+      [roleId, branchID, rows[0].assignment_id]
+    );
+    return;
+  }
+  await conn.query(
+    `INSERT INTO tblUserRoleAssignment (user_id, role_id, branch_id, effective_from, status, created_by)
+     VALUES (?, ?, ?, CURDATE(), 'Active', ?)`,
+    [userID, roleId, branchID, actorId]
+  );
+}
+
 async function nextEmployeeCode(): Promise<string> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total FROM tblUser WHERE Role <> 'Admin' OR Role IS NULL`
@@ -138,7 +177,7 @@ async function nextEmployeeCode(): Promise<string> {
 
 async function loadEmployee(userID: number) {
   const [users] = await pool.query<RowDataPacket[]>(
-    `SELECT * FROM tblUser WHERE UserId = ? LIMIT 1`,
+    `SELECT * FROM tblUser WHERE UserId = ? AND isPublish = 1 LIMIT 1`,
     [userID]
   );
   const user = users[0];
@@ -162,6 +201,15 @@ async function loadEmployee(userID: number) {
   );
   const [documents] = await pool.query<RowDataPacket[]>(
     `SELECT * FROM tblUserDocumentDetails WHERE userID = ? ORDER BY userDocumentDetailsID DESC`,
+    [userID]
+  );
+
+  const [roleRows] = await pool.query<RowDataPacket[]>(
+    `SELECT a.role_id AS roleId, r.roleName
+     FROM tblUserRoleAssignment a
+     LEFT JOIN tblRole r ON r.roleID = a.role_id
+     WHERE a.user_id = ? AND a.status = 'Active'
+     ORDER BY a.assignment_id DESC LIMIT 1`,
     [userID]
   );
 
@@ -197,6 +245,8 @@ async function loadEmployee(userID: number) {
       relationship: user.relationship,
       userName: user.UserName,
       role: user.Role,
+      roleId: roleRows[0]?.roleId ? Number(roleRows[0].roleId) : null,
+      roleName: roleRows[0]?.roleName ?? null,
       isActive: Boolean(user.IsActive),
       fullName: user.FullName,
       branchID: user.branchID ? Number(user.branchID) : null,
@@ -232,7 +282,10 @@ router.get('/', async (request, response) => {
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
 
-    const filters = [`(u.Role = 'Employee' OR o.userOfficialDetailsID IS NOT NULL)`];
+    const filters = [
+      `(u.Role = 'Employee' OR o.userOfficialDetailsID IS NOT NULL)`,
+      'u.isPublish = 1',
+    ];
     const params: Array<string | number> = [];
 
     if (search) {
@@ -279,6 +332,11 @@ router.get('/', async (request, response) => {
          u.branchID AS branchId,
          u.staff_meta AS staffMeta,
          b.branchName AS branchName,
+         (SELECT r.roleName
+            FROM tblUserRoleAssignment a
+            JOIN tblRole r ON r.roleID = a.role_id
+           WHERE a.user_id = u.UserId AND a.status = 'Active'
+           ORDER BY a.assignment_id DESC LIMIT 1) AS roleName,
          o.department,
          o.designation,
          o.employeeStatus,
@@ -310,6 +368,7 @@ router.get('/', async (request, response) => {
         isActive: row.isActive,
         branchId: row.branchId ? Number(row.branchId) : null,
         branchName: row.branchName ?? null,
+        roleName: row.roleName ?? null,
         department: row.department,
         designation: row.designation,
         employeeStatus,
@@ -377,6 +436,8 @@ router.post('/', upload.any(), async (request, response) => {
     const employeeCode = String(personal.employeeCode ?? '').trim() || (await nextEmployeeCode());
     const phoneNumber = String(personal.phoneNumber ?? '').trim();
     await assertPhoneAvailable(phoneNumber);
+    const roleId = intOrNull(personal.roleId);
+    await assertRoleAvailable(roleId);
     const branchID = intOrNull(personal.branchID ?? official.branchID);
     const staffMeta = emptyToNull(personal.staffMeta ?? official.staffMeta);
     const password = String(personal.password ?? '').trim();
@@ -437,6 +498,7 @@ router.post('/', upload.any(), async (request, response) => {
 
     const userID = Number(userResult.insertId);
     await upsertUserPassword(conn, userID, password);
+    await syncStaffRole(conn, userID, roleId, branchID, request.user?.userId ?? null);
 
     const basicSalary = numOrNull(official.basicSalary) ?? 0;
     const hra = numOrNull(official.hra) ?? 0;
@@ -626,6 +688,8 @@ router.put('/:userID', upload.any(), async (request, response) => {
         .join(' ');
     const phoneNumber = String(personal.phoneNumber ?? '').trim();
     await assertPhoneAvailable(phoneNumber, userID);
+    const roleId = intOrNull(personal.roleId);
+    await assertRoleAvailable(roleId);
     const branchID = intOrNull(personal.branchID ?? official.branchID);
     const staffMeta = emptyToNull(personal.staffMeta ?? official.staffMeta);
     const password = String(personal.password ?? '').trim();
@@ -773,6 +837,7 @@ router.put('/:userID', upload.any(), async (request, response) => {
     }
 
     await upsertUserPassword(conn, userID, password);
+    await syncStaffRole(conn, userID, roleId, branchID, request.user?.userId ?? null);
     await conn.commit();
     const employee = await loadEmployee(userID);
     sendSuccess(response, { userID, employee }, 'Employee updated successfully');
@@ -831,14 +896,30 @@ router.delete('/:userID', async (request, response, next) => {
       throw AppError.invalid('Invalid userID.');
     }
 
-    const [result] = await pool.query<ResultSetHeader>(
-      `DELETE FROM tblUser WHERE UserId = ? AND Role = 'Employee'`,
+    const [issued] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM tblStaffTRBookIssue
+       WHERE allotted_to_user_id = ? AND isPublish = 1 AND status = 'Active'`,
       [userID]
+    );
+    if (Number(issued[0]?.total ?? 0) > 0) {
+      throw AppError.validation(
+        'This staff member has TR books issued. Delete or reassign those TR book issues first.'
+      );
+    }
+
+    const [result] = await pool.query<ResultSetHeader>(
+      `UPDATE tblUser SET isPublish = 0, IsActive = 0, updatedBy = ?
+       WHERE UserId = ? AND Role = 'Employee' AND isPublish = 1`,
+      [request.user?.userId ?? null, userID]
     );
 
     if (result.affectedRows === 0) {
       throw AppError.notFound('Employee not found or cannot be deleted.');
     }
+    await pool.query(
+      `UPDATE tblUserOfficialDetails SET employeeStatus = 'Deleted' WHERE userID = ?`,
+      [userID]
+    );
 
     sendSuccess(response, { userID }, 'Employee deleted successfully');
   } catch (error) {

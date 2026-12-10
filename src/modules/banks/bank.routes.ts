@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 10/12/2026
+ * @description This file contains the routes for the bank management.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -9,6 +15,9 @@ import { encryptField, lastDigits, maskAccountNumber } from '../../shared/fieldE
 
 const router = Router();
 
+/*
+ * This function is used to define the BANK_TYPES type.
+*/
 const BANK_TYPES = [
   'Public Sector',
   'Private Sector',
@@ -18,6 +27,9 @@ const BANK_TYPES = [
   'Other',
 ] as const;
 
+/*
+ * This function is used to define the ACCOUNT_TYPES type.
+*/
 const ACCOUNT_TYPES = [
   'Savings',
   'Current',
@@ -28,6 +40,9 @@ const ACCOUNT_TYPES = [
   'Other',
 ] as const;
 
+/*
+ * This function is used to define the ACCOUNT_USAGES type.
+*/
 const ACCOUNT_USAGES = [
   'Collection',
   'Payment',
@@ -37,6 +52,9 @@ const ACCOUNT_USAGES = [
   'General Banking',
 ] as const;
 
+/*
+ * This function is used to define the COMMON_BANKS type.
+*/
 const COMMON_BANKS = [
   'State Bank of India',
   'HDFC Bank',
@@ -52,31 +70,49 @@ const COMMON_BANKS = [
   'IDFC First Bank',
 ] as const;
 
+/*
+ * This function is used to define the APPROVAL_LEVELS type.
+*/
 const APPROVAL_LEVELS = ['Level 1', 'Level 2', 'Level 3', 'Multi-Level'] as const;
 
+/*
+ * This function is used to define the emptyToNull function.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull function.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrNull function.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the boolToTiny function.
+*/
 const boolToTiny = (value: unknown, fallback = false) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === false || value === 0 || value === '0' || value === 'false') return 0;
   return 1;
 };
 
+/*
+ * This function is used to define the toIdArray function.
+*/
 const toIdArray = (value: unknown): number[] => {
   if (!Array.isArray(value)) return [];
   return value
@@ -84,11 +120,17 @@ const toIdArray = (value: unknown): number[] => {
     .filter((item) => Number.isInteger(item) && item > 0);
 };
 
+/*
+ * This function is used to define the toStringArray function.
+*/
 const toStringArray = (value: unknown): string[] => {
   if (!Array.isArray(value)) return [];
   return value.map((item) => String(item).trim()).filter(Boolean);
 };
 
+/*
+ * This function is used to define the generateBankCode function.
+*/
 const generateBankCode = async (connection: PoolConnection) => {
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total FROM tblBank`
@@ -97,6 +139,9 @@ const generateBankCode = async (connection: PoolConnection) => {
   return `BNK${String(next).padStart(3, '0')}`;
 };
 
+/*
+ * This function is used to define the writeStatusHistory function.
+*/
 const writeStatusHistory = async (
   connection: PoolConnection,
   bankId: number,
@@ -114,9 +159,15 @@ const writeStatusHistory = async (
   );
 };
 
+/*
+ * This function is used to define the staffNameExpr function.
+*/
 const staffNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.FullName), ''), NULLIF(TRIM(CONCAT(COALESCE(${alias}.firstName, ''), ' ', COALESCE(${alias}.lastName, ''))), ''), CONCAT('User #', ${alias}.UserId))`;
 
+/*
+ * This function is used to define the mapRow function.
+*/
 const mapRow = (row: RowDataPacket) => ({
   bankId: Number(row.bank_id),
   bankCode: row.bank_code,
@@ -200,6 +251,9 @@ const mapRow = (row: RowDataPacket) => ({
   updatedAt: row.updated_at ?? null,
 });
 
+/*
+ * This function is used to define the detailSelect function.
+*/
 const detailSelect = `
   b.*,
   db.branchName AS default_branch_name,
@@ -225,6 +279,9 @@ const detailSelect = `
   ) AS account_usages
 `;
 
+/*
+ * This function is used to define the detailJoins function.
+*/
 const detailJoins = `
   FROM tblBank b
   LEFT JOIN tblBranch db ON db.branchID = b.default_branch_id
@@ -232,6 +289,9 @@ const detailJoins = `
   LEFT JOIN tblAccount a ON a.account_id = b.linked_ledger_account_id
 `;
 
+/*
+ * This function is used to define the upsertMappings function.
+*/
 const upsertMappings = async (
   connection: PoolConnection,
   bankId: number,
@@ -258,6 +318,9 @@ const upsertMappings = async (
   }
 };
 
+/*
+ * This function is used to define the validatePayload function.
+*/
 const validatePayload = (body: Record<string, unknown>, existing?: RowDataPacket) => {
   const bankName = emptyToNull(body.bankName);
   const bankType = emptyToNull(body.bankType) ?? existing?.bank_type;
@@ -363,7 +426,7 @@ router.get(
     const pageSize = Math.min(200, Math.max(1, Number(request.query.pageSize ?? 50) || 50));
     const offset = (page - 1) * pageSize;
 
-    const filters = ['1=1'];
+    const filters = ['b.isPublish = 1'];
     const params: Array<string | number> = [];
 
     if (search) {
@@ -411,7 +474,8 @@ router.get(
          SUM(CASE WHEN status = 'Active' THEN 1 ELSE 0 END) AS active_banks,
          COALESCE(SUM(CASE WHEN status = 'Active' THEN current_balance ELSE 0 END), 0) AS total_balance,
          SUM(CASE WHEN reconciliation_required = 1 AND reconciliation_pending = 1 THEN 1 ELSE 0 END) AS reconciliation_pending
-       FROM tblBank`
+       FROM tblBank
+       WHERE isPublish = 1`
     );
 
     const [rows] = await pool.query<RowDataPacket[]>(
@@ -503,7 +567,7 @@ router.get(
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT ${detailSelect}
        ${detailJoins}
-       WHERE b.bank_id = ?
+       WHERE b.bank_id = ? AND b.isPublish = 1
        LIMIT 1`,
       [bankId]
     );
@@ -853,7 +917,7 @@ router.patch(
     }
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT bank_id, status FROM tblBank WHERE bank_id = ? LIMIT 1`,
+      `SELECT bank_id, status FROM tblBank WHERE bank_id = ? AND isPublish = 1 LIMIT 1`,
       [bankId]
     );
     if (!rows[0]) {
@@ -865,8 +929,10 @@ router.patch(
     try {
       await connection.beginTransaction();
       await connection.query(
-        `UPDATE tblBank SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE bank_id = ?`,
-        [nextStatus, bankId]
+        `UPDATE tblBank
+         SET status = ?, isActive = ?, updatedBy = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE bank_id = ?`,
+        [nextStatus, nextStatus === 'Active' ? 1 : 0, request.user?.userId ?? null, bankId]
       );
       await writeStatusHistory(
         connection,
@@ -882,6 +948,50 @@ router.patch(
         { bankId, status: nextStatus },
         nextStatus === 'Inactive' ? 'Bank deactivated' : 'Bank activated'
       );
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.delete(
+  '/:bankId',
+  asyncHandler(async (request, response) => {
+    const bankId = Number(request.params.bankId);
+    if (!Number.isInteger(bankId) || bankId < 1) {
+      throw AppError.invalid('Invalid bankId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT bank_id, status FROM tblBank WHERE bank_id = ? AND isPublish = 1 LIMIT 1`,
+      [bankId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Bank not found.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(
+        `UPDATE tblBank
+         SET status = 'Inactive', isActive = 0, isPublish = 0, updatedBy = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE bank_id = ?`,
+        [request.user?.userId ?? null, bankId]
+      );
+      await writeStatusHistory(
+        connection,
+        bankId,
+        rows[0].status,
+        'Inactive',
+        request.user?.userId ?? null,
+        'Bank deleted'
+      );
+      await connection.commit();
+      sendSuccess(response, { bankId }, 'Bank deleted');
     } catch (error) {
       await connection.rollback();
       throw error;

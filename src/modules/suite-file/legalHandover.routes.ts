@@ -274,7 +274,7 @@ router.get(
     const pageSize = Math.min(200, Math.max(1, Number(request.query.pageSize ?? 50) || 50));
     const offset = (page - 1) * pageSize;
 
-    const filters = [`h.status = 'Active'`];
+    const filters = [`h.status = 'Active'`, 'h.isPublish = 1'];
     const params: Array<string | number> = [];
 
     if (search) {
@@ -342,7 +342,7 @@ router.get(
       throw AppError.invalid('Invalid handoverId.');
     }
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT ${detailSelect} ${detailJoins} WHERE h.handover_id = ? LIMIT 1`,
+      `SELECT ${detailSelect} ${detailJoins} WHERE h.handover_id = ? AND h.isPublish = 1 LIMIT 1`,
       [handoverId]
     );
     if (!rows[0]) throw AppError.notFound('Legal handover not found.');
@@ -443,8 +443,9 @@ router.post(
          principal_outstanding, total_dues, total_paid_amount, interest_amount, penalty_amount,
          other_charges, total_claim_amount, handover_date, legal_department_id,
          assigned_advocate_id, handover_remarks, supporting_documents, handover_status,
-         financial_snapshot_json, installment_snapshot_json, status, created_by
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?)`,
+         financial_snapshot_json, installment_snapshot_json, status, created_by,
+         createdBy, isActive, isPublish
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?, ?, 1, 1)`,
       [
         handoverReference,
         branchId,
@@ -472,6 +473,7 @@ router.post(
         JSON.stringify(financialSnapshot),
         JSON.stringify(installmentSnapshot),
         request.user?.userId ?? null,
+        request.user?.userId ?? null,
       ]
     );
 
@@ -491,7 +493,7 @@ router.put(
       throw AppError.invalid('Invalid handoverId.');
     }
     const [existingRows] = await pool.query<RowDataPacket[]>(
-      `SELECT * FROM tblLegalHandover WHERE handover_id = ? LIMIT 1`,
+      `SELECT * FROM tblLegalHandover WHERE handover_id = ? AND isPublish = 1 LIMIT 1`,
       [handoverId]
     );
     if (!existingRows[0]) throw AppError.notFound('Legal handover not found.');
@@ -590,7 +592,7 @@ router.put(
          penalty_amount = ?, other_charges = ?, total_claim_amount = ?, handover_date = ?,
          legal_department_id = ?, assigned_advocate_id = ?, handover_remarks = ?,
          supporting_documents = ?, handover_status = ?, financial_snapshot_json = ?,
-         installment_snapshot_json = ?
+         installment_snapshot_json = ?, updatedBy = ?
        WHERE handover_id = ?`,
       [
         branchId,
@@ -617,6 +619,7 @@ router.put(
         handoverStatus,
         financialSnapshot,
         installmentSnapshot,
+        request.user?.userId ?? null,
         handoverId,
       ]
     );
@@ -653,9 +656,19 @@ router.delete(
     if (!Number.isInteger(handoverId) || handoverId < 1) {
       throw AppError.invalid('Invalid handoverId.');
     }
-    const [result] = await pool.query<ResultSetHeader>(
-      `UPDATE tblLegalHandover SET status = 'Inactive' WHERE handover_id = ?`,
+    const [deps] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM tblSuitFile
+       WHERE legal_handover_id = ? AND status = 'Active' AND isPublish = 1`,
       [handoverId]
+    );
+    if (Number(deps[0]?.total ?? 0) > 0) {
+      throw AppError.validation('Cannot delete a handover that is linked to an active suit file.');
+    }
+    const [result] = await pool.query<ResultSetHeader>(
+      `UPDATE tblLegalHandover
+       SET status = 'Inactive', isActive = 0, isPublish = 0, updatedBy = ?
+       WHERE handover_id = ? AND isPublish = 1`,
+      [request.user?.userId ?? null, handoverId]
     );
     if (!result.affectedRows) throw AppError.notFound('Legal handover not found.');
     sendSuccess(response, { handoverId }, 'Legal handover deleted');

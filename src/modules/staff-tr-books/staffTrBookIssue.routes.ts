@@ -62,6 +62,12 @@ const parsePayload = (body: Record<string, unknown>) => {
   if (!bookSeries) throw AppError.validation('Book Series is required.');
   if (bookNo === null || bookNo < 1) throw AppError.validation('Book No is required.');
   if (!allottedDate) throw AppError.validation('Allotted Date is required.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(allottedDate) || Number.isNaN(Date.parse(allottedDate))) {
+    throw AppError.validation('Allotted Date is not a valid date.');
+  }
+  const today = new Date();
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  if (allottedDate > todayIso) throw AppError.validation('Allotted Date cannot be in the future.');
   if (!allottedToUserId) throw AppError.validation('Allotted To is required.');
 
   return { entryId, bookSeries, bookNo, allottedDate, allottedToUserId, status };
@@ -74,7 +80,7 @@ const resolveEntry = async (
 ) => {
   if (entryId) {
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT * FROM tblStaffTRBookEntry WHERE entry_id = ? LIMIT 1`,
+      `SELECT * FROM tblStaffTRBookEntry WHERE entry_id = ? AND isPublish = 1 LIMIT 1`,
       [entryId]
     );
     if (!rows[0]) throw AppError.validation('Selected TR book entry not found.');
@@ -83,7 +89,7 @@ const resolveEntry = async (
 
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT * FROM tblStaffTRBookEntry
-     WHERE book_series = ? AND book_no = ? LIMIT 1`,
+     WHERE isPublish = 1 AND book_series = ? AND book_no = ? LIMIT 1`,
     [bookSeries, bookNo]
   );
   if (!rows[0]) throw AppError.validation('TR book entry not found for Series and Book No.');
@@ -116,10 +122,11 @@ router.get(
        FROM tblStaffTRBookEntry e
        WHERE e.book_series = ?
          AND e.status = 'Active'
+         AND e.isPublish = 1
          AND (
            NOT EXISTS (
              SELECT 1 FROM tblStaffTRBookIssue i
-             WHERE i.entry_id = e.entry_id AND i.status = 'Active'
+             WHERE i.entry_id = e.entry_id AND i.status = 'Active' AND i.isPublish = 1
            )
            ${includeClause}
          )
@@ -146,7 +153,7 @@ router.get(
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT DISTINCT book_series
        FROM tblStaffTRBookEntry
-       WHERE status = 'Active'
+       WHERE status = 'Active' AND isPublish = 1
        ORDER BY book_series ASC`
     );
     sendSuccess(response, {
@@ -164,7 +171,7 @@ router.get(
     const pageSize = Math.min(200, Math.max(1, Number(request.query.pageSize ?? 25) || 25));
     const offset = (page - 1) * pageSize;
 
-    const filters = ['1=1'];
+    const filters = ['i.isPublish = 1'];
     const params: Array<string | number> = [];
 
     if (bookSeries) {
@@ -214,7 +221,7 @@ router.get(
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT ${detailSelect}
        ${detailJoins}
-       WHERE i.issue_id = ?
+       WHERE i.issue_id = ? AND i.isPublish = 1
        LIMIT 1`,
       [issueId]
     );
@@ -234,7 +241,7 @@ router.post(
     const entryId = Number(entry.entry_id);
 
     const [dup] = await pool.query<RowDataPacket[]>(
-      `SELECT issue_id FROM tblStaffTRBookIssue WHERE entry_id = ? LIMIT 1`,
+      `SELECT issue_id FROM tblStaffTRBookIssue WHERE entry_id = ? AND isPublish = 1 LIMIT 1`,
       [entryId]
     );
     if (dup[0]) {
@@ -249,10 +256,12 @@ router.post(
       throw AppError.validation('Allotted To staff not found.');
     }
 
+    const userId = request.user?.userId ?? null;
     const [result] = await pool.query<ResultSetHeader>(
       `INSERT INTO tblStaffTRBookIssue
-         (entry_id, book_series, book_no, allotted_date, allotted_to_user_id, status, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         (entry_id, book_series, book_no, allotted_date, allotted_to_user_id, status,
+          created_by, createdBy, isPublish, isActive)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
       [
         entryId,
         entry.book_series,
@@ -260,7 +269,9 @@ router.post(
         payload.allottedDate,
         payload.allottedToUserId,
         payload.status,
-        request.user?.userId ?? null,
+        userId,
+        userId,
+        payload.status === 'Active' ? 1 : 0,
       ]
     );
 
@@ -277,7 +288,7 @@ router.put(
     }
 
     const [existingRows] = await pool.query<RowDataPacket[]>(
-      `SELECT * FROM tblStaffTRBookIssue WHERE issue_id = ? LIMIT 1`,
+      `SELECT * FROM tblStaffTRBookIssue WHERE issue_id = ? AND isPublish = 1 LIMIT 1`,
       [issueId]
     );
     if (!existingRows[0]) {
@@ -290,7 +301,7 @@ router.put(
 
     const [dup] = await pool.query<RowDataPacket[]>(
       `SELECT issue_id FROM tblStaffTRBookIssue
-       WHERE entry_id = ? AND issue_id <> ? LIMIT 1`,
+       WHERE entry_id = ? AND issue_id <> ? AND isPublish = 1 LIMIT 1`,
       [entryId, issueId]
     );
     if (dup[0]) {
@@ -308,7 +319,7 @@ router.put(
     await pool.query(
       `UPDATE tblStaffTRBookIssue
        SET entry_id = ?, book_series = ?, book_no = ?, allotted_date = ?,
-           allotted_to_user_id = ?, status = ?
+           allotted_to_user_id = ?, status = ?, isActive = ?, updatedBy = ?
        WHERE issue_id = ?`,
       [
         entryId,
@@ -317,11 +328,38 @@ router.put(
         payload.allottedDate,
         payload.allottedToUserId,
         payload.status,
+        payload.status === 'Active' ? 1 : 0,
+        request.user?.userId ?? null,
         issueId,
       ]
     );
 
     sendSuccess(response, { issueId }, 'TR book issue updated');
+  })
+);
+
+router.delete(
+  '/:issueId',
+  asyncHandler(async (request, response) => {
+    const issueId = Number(request.params.issueId);
+    if (!Number.isInteger(issueId) || issueId < 1) {
+      throw AppError.invalid('Invalid issueId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT issue_id FROM tblStaffTRBookIssue WHERE issue_id = ? AND isPublish = 1 LIMIT 1`,
+      [issueId]
+    );
+    if (!rows[0]) throw AppError.notFound('TR book issue not found.');
+
+    await pool.query(
+      `UPDATE tblStaffTRBookIssue
+       SET status = 'Deleted', isPublish = 0, isActive = 0, updatedBy = ?
+       WHERE issue_id = ?`,
+      [request.user?.userId ?? null, issueId]
+    );
+
+    sendNoData(response, { issueId }, 'TR book issue deleted');
   })
 );
 

@@ -78,6 +78,61 @@ async function ensureIndex(table: string, indexName: string, columnsSql: string)
   }
 }
 
+/*
+ * Standard row-state / audit columns on every table:
+ *   isPublish = 0 → soft-deleted (never shown in the UI); isActive = active/inactive toggle.
+ * Existing columns (any letter case) are left untouched; when a snake_case created_by /
+ * updated_by already exists, the new camelCase column is back-filled from it once.
+ */
+async function ensureStandardColumns(): Promise<void> {
+  const [tableRows] = await pool.query<RowDataPacket[]>(
+    `SELECT TABLE_NAME AS tableName
+     FROM information_schema.TABLES
+     WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'`,
+    [database]
+  );
+  const [columnRows] = await pool.query<RowDataPacket[]>(
+    `SELECT TABLE_NAME AS tableName, COLUMN_NAME AS columnName
+     FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = ?`,
+    [database]
+  );
+
+  const columnsByTable = new Map<string, Set<string>>();
+  for (const row of columnRows) {
+    const table = String(row.tableName);
+    if (!columnsByTable.has(table)) columnsByTable.set(table, new Set());
+    columnsByTable.get(table)!.add(String(row.columnName).toLowerCase());
+  }
+
+  const standard: Array<{ column: string; definition: string; aliases: string[]; backfillFrom?: string }> = [
+    { column: 'isPublish', definition: 'TINYINT(1) NOT NULL DEFAULT 1', aliases: ['ispublish', 'is_publish'] },
+    { column: 'isActive', definition: 'TINYINT(1) NOT NULL DEFAULT 1', aliases: ['isactive', 'is_active'] },
+    { column: 'createdBy', definition: 'BIGINT NULL', aliases: ['createdby'], backfillFrom: 'created_by' },
+    { column: 'updatedBy', definition: 'BIGINT NULL', aliases: ['updatedby'], backfillFrom: 'updated_by' },
+  ];
+
+  for (const row of tableRows) {
+    const table = String(row.tableName);
+    const existing = columnsByTable.get(table) ?? new Set<string>();
+    for (const item of standard) {
+      if (item.aliases.some((alias) => existing.has(alias))) continue;
+      try {
+        await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${item.column}\` ${item.definition}`);
+        if (item.backfillFrom && existing.has(item.backfillFrom)) {
+          await pool.query(
+            `UPDATE \`${table}\` SET \`${item.column}\` = \`${item.backfillFrom}\` WHERE \`${item.column}\` IS NULL`
+          );
+        }
+      } catch (error: unknown) {
+        if ((error as { code?: string })?.code !== 'ER_DUP_FIELDNAME') {
+          console.error(`[db] Unable to add ${table}.${item.column}:`, error);
+        }
+      }
+    }
+  }
+}
+
 /* Initialize the database */
 export async function initDatabase(): Promise<void> {
   const rootConn = await mysql.createConnection({ host, port, user, password });
@@ -1178,7 +1233,13 @@ export async function initDatabase(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
-  await ensureColumn('tblGuarantor', 'remarks', 'TEXT NULL AFTER verification_remarks');
+  await ensureColumn('tblGuarantor', 'remarks', 'LONGTEXT NULL AFTER verification_remarks');
+  try {
+    // Holds the registration meta JSON, including base64 photo/signature images.
+    await pool.query(`ALTER TABLE tblGuarantor MODIFY COLUMN remarks LONGTEXT NULL`);
+  } catch {
+    // Ignore if already LONGTEXT / unavailable during first boot race
+  }
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblGuarantorAddress (
@@ -1359,7 +1420,13 @@ export async function initDatabase(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
-  await ensureColumn('tblAgent', 'remarks', 'TEXT NULL AFTER agent_status');
+  await ensureColumn('tblAgent', 'remarks', 'LONGTEXT NULL AFTER agent_status');
+  try {
+    // Holds the registration meta JSON, including base64 photo/signature images.
+    await pool.query(`ALTER TABLE tblAgent MODIFY COLUMN remarks LONGTEXT NULL`);
+  } catch {
+    // Ignore if already LONGTEXT / unavailable during first boot race
+  }
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblAgentAddress (
@@ -5863,6 +5930,8 @@ export async function initDatabase(): Promise<void> {
     );
     console.log('[db] Repaired admin password (admin / admin123)');
   }
+
+  await ensureStandardColumns();
 }
 
 export const dbInitPromise = initDatabase();

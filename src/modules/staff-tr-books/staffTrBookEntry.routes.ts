@@ -8,6 +8,9 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+const SERIES_RE = /^[A-Za-z0-9][A-Za-z0-9 _/-]*$/;
+const MAX_RECEIPT_NO = 99999999;
+
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
@@ -26,10 +29,16 @@ const mapRow = (row: RowDataPacket) => ({
   fromNo: Number(row.from_no),
   toNo: Number(row.to_no),
   status: row.status,
+  isIssued: Number(row.is_issued ?? 0) > 0,
   createdAt: row.created_at ?? null,
   updatedAt: row.updated_at ?? null,
   createdBy: row.created_by ? Number(row.created_by) : null,
 });
+
+const issuedExpr = `(
+  SELECT COUNT(*) FROM tblStaffTRBookIssue i
+  WHERE i.entry_id = e.entry_id AND i.isPublish = 1 AND i.status = 'Active'
+)`;
 
 const parsePayload = (body: Record<string, unknown>) => {
   const bookSeries = emptyToNull(body.bookSeries);
@@ -39,12 +48,65 @@ const parsePayload = (body: Record<string, unknown>) => {
   const status = emptyToNull(body.status) ?? 'Active';
 
   if (!bookSeries) throw AppError.validation('Book Series is required.');
-  if (bookNo === null || bookNo < 1) throw AppError.validation('Book No is required.');
-  if (fromNo === null) throw AppError.validation('From is required.');
+  if (bookSeries.length > 50) throw AppError.validation('Book Series must be at most 50 characters.');
+  if (!SERIES_RE.test(bookSeries)) {
+    throw AppError.validation('Book Series may contain only letters, numbers, space, - _ /.');
+  }
+  if (bookNo === null || bookNo < 1) throw AppError.validation('Book No must be at least 1.');
+  if (fromNo === null || fromNo < 1) throw AppError.validation('From must be at least 1.');
   if (toNo === null) throw AppError.validation('To is required.');
+  if (toNo > MAX_RECEIPT_NO) throw AppError.validation('To is too large.');
   if (fromNo >= toNo) throw AppError.validation('From must be less than To.');
 
   return { bookSeries, bookNo, fromNo, toNo, status };
+};
+
+const assertUnique = async (
+  payload: ReturnType<typeof parsePayload>,
+  excludeEntryId: number | null
+) => {
+  const exclude = excludeEntryId ? ' AND entry_id <> ?' : '';
+  const extra = excludeEntryId ? [excludeEntryId] : [];
+
+  const [dup] = await pool.query<RowDataPacket[]>(
+    `SELECT entry_id FROM tblStaffTRBookEntry
+     WHERE isPublish = 1 AND book_series = ? AND book_no = ?${exclude} LIMIT 1`,
+    [payload.bookSeries, payload.bookNo, ...extra]
+  );
+  if (dup[0]) {
+    throw AppError.exists('TR Book with this Series and Book No already exists.');
+  }
+
+  const [overlap] = await pool.query<RowDataPacket[]>(
+    `SELECT book_no, from_no, to_no FROM tblStaffTRBookEntry
+     WHERE isPublish = 1 AND book_series = ? AND from_no <= ? AND to_no >= ?${exclude}
+     LIMIT 1`,
+    [payload.bookSeries, payload.toNo, payload.fromNo, ...extra]
+  );
+  if (overlap[0]) {
+    throw AppError.exists(
+      `Receipt range overlaps Book No ${overlap[0].book_no} (${overlap[0].from_no}–${overlap[0].to_no}) in this series.`
+    );
+  }
+};
+
+const parseId = (value: unknown) => {
+  const entryId = Number(value);
+  if (!Number.isInteger(entryId) || entryId < 1) {
+    throw AppError.invalid('Invalid entryId.');
+  }
+  return entryId;
+};
+
+const loadEntry = async (entryId: number) => {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT e.*, ${issuedExpr} AS is_issued
+     FROM tblStaffTRBookEntry e
+     WHERE e.entry_id = ? AND e.isPublish = 1 LIMIT 1`,
+    [entryId]
+  );
+  if (!rows[0]) throw AppError.notFound('TR book entry not found.');
+  return rows[0];
 };
 
 router.use(requireAuthentication);
@@ -58,25 +120,25 @@ router.get(
     const pageSize = Math.min(200, Math.max(1, Number(request.query.pageSize ?? 25) || 25));
     const offset = (page - 1) * pageSize;
 
-    const filters = ['1=1'];
+    const filters = ['e.isPublish = 1'];
     const params: Array<string | number> = [];
 
     if (bookSeries) {
-      filters.push('book_series LIKE ?');
+      filters.push('e.book_series LIKE ?');
       params.push(`%${bookSeries}%`);
     }
 
     const where = filters.join(' AND ');
     const [countRows] = await pool.query<RowDataPacket[]>(
-      `SELECT COUNT(*) AS total FROM tblStaffTRBookEntry WHERE ${where}`,
+      `SELECT COUNT(*) AS total FROM tblStaffTRBookEntry e WHERE ${where}`,
       params
     );
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT *
-       FROM tblStaffTRBookEntry
+      `SELECT e.*, ${issuedExpr} AS is_issued
+       FROM tblStaffTRBookEntry e
        WHERE ${where}
-       ORDER BY book_series ASC, book_no ASC
+       ORDER BY e.book_series ASC, e.book_no ASC
        LIMIT ? OFFSET ?`,
       [...params, pageSize, offset]
     );
@@ -100,90 +162,60 @@ router.get(
 router.get(
   '/:entryId',
   asyncHandler(async (request, response) => {
-    const entryId = Number(request.params.entryId);
-    if (!Number.isInteger(entryId) || entryId < 1) {
-      throw AppError.invalid('Invalid entryId.');
-    }
-
-    const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT * FROM tblStaffTRBookEntry WHERE entry_id = ? LIMIT 1`,
-      [entryId]
-    );
-    if (!rows[0]) {
-      throw AppError.notFound('TR book entry not found.');
-    }
-
-    sendSuccess(response, mapRow(rows[0]));
+    const entry = await loadEntry(parseId(request.params.entryId));
+    sendSuccess(response, mapRow(entry));
   })
 );
 
 router.post(
   '/',
   asyncHandler(async (request, response) => {
-    const body = request.body as Record<string, unknown>;
-    const payload = parsePayload(body);
+    const payload = parsePayload(request.body as Record<string, unknown>);
+    await assertUnique(payload, null);
 
-    const [dup] = await pool.query<RowDataPacket[]>(
-      `SELECT entry_id FROM tblStaffTRBookEntry
-       WHERE book_series = ? AND book_no = ? LIMIT 1`,
-      [payload.bookSeries, payload.bookNo]
-    );
-    if (dup[0]) {
-      throw AppError.exists('TR Book with this Series and Book No already exists.');
-    }
-
+    const userId = request.user?.userId ?? null;
     const [result] = await pool.query<ResultSetHeader>(
       `INSERT INTO tblStaffTRBookEntry
-         (book_series, book_no, from_no, to_no, status, created_by)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+         (book_series, book_no, from_no, to_no, status, created_by, createdBy, isPublish, isActive)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
       [
         payload.bookSeries,
         payload.bookNo,
         payload.fromNo,
         payload.toNo,
         payload.status,
-        request.user?.userId ?? null,
+        userId,
+        userId,
+        payload.status === 'Active' ? 1 : 0,
       ]
     );
 
-    sendSuccess(
-      response,
-      { entryId: Number(result.insertId) },
-      'TR book entry created'
-    );
+    sendSuccess(response, { entryId: Number(result.insertId) }, 'TR book entry created');
   })
 );
 
 router.put(
   '/:entryId',
   asyncHandler(async (request, response) => {
-    const entryId = Number(request.params.entryId);
-    if (!Number.isInteger(entryId) || entryId < 1) {
-      throw AppError.invalid('Invalid entryId.');
-    }
-
-    const [existingRows] = await pool.query<RowDataPacket[]>(
-      `SELECT * FROM tblStaffTRBookEntry WHERE entry_id = ? LIMIT 1`,
-      [entryId]
-    );
-    if (!existingRows[0]) {
-      throw AppError.notFound('TR book entry not found.');
-    }
-
+    const entryId = parseId(request.params.entryId);
+    const existing = await loadEntry(entryId);
     const payload = parsePayload(request.body as Record<string, unknown>);
 
-    const [dup] = await pool.query<RowDataPacket[]>(
-      `SELECT entry_id FROM tblStaffTRBookEntry
-       WHERE book_series = ? AND book_no = ? AND entry_id <> ? LIMIT 1`,
-      [payload.bookSeries, payload.bookNo, entryId]
-    );
-    if (dup[0]) {
-      throw AppError.exists('TR Book with this Series and Book No already exists.');
+    if (
+      Number(existing.is_issued) > 0 &&
+      (payload.bookSeries !== existing.book_series || payload.bookNo !== Number(existing.book_no))
+    ) {
+      throw AppError.validation(
+        'This book is already issued. Series and Book No cannot be changed.'
+      );
     }
+
+    await assertUnique(payload, entryId);
 
     await pool.query(
       `UPDATE tblStaffTRBookEntry
-       SET book_series = ?, book_no = ?, from_no = ?, to_no = ?, status = ?
+       SET book_series = ?, book_no = ?, from_no = ?, to_no = ?, status = ?,
+           isActive = ?, updatedBy = ?
        WHERE entry_id = ?`,
       [
         payload.bookSeries,
@@ -191,11 +223,35 @@ router.put(
         payload.fromNo,
         payload.toNo,
         payload.status,
+        payload.status === 'Active' ? 1 : 0,
+        request.user?.userId ?? null,
         entryId,
       ]
     );
 
     sendSuccess(response, { entryId }, 'TR book entry updated');
+  })
+);
+
+router.delete(
+  '/:entryId',
+  asyncHandler(async (request, response) => {
+    const entryId = parseId(request.params.entryId);
+    const existing = await loadEntry(entryId);
+    if (Number(existing.is_issued) > 0) {
+      throw AppError.validation(
+        'This book is issued to a staff member. Delete the TR book issue first.'
+      );
+    }
+
+    await pool.query(
+      `UPDATE tblStaffTRBookEntry
+       SET status = 'Deleted', isPublish = 0, isActive = 0, updatedBy = ?
+       WHERE entry_id = ?`,
+      [request.user?.userId ?? null, entryId]
+    );
+
+    sendNoData(response, { entryId }, 'TR book entry deleted');
   })
 );
 

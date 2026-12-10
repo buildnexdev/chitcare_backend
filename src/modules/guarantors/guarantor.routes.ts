@@ -5,6 +5,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { nextBranchScopedCode } from '../../shared/branchCode';
 import { encryptField, lastDigits, maskAadhaar, maskPan } from '../../shared/fieldEncryption';
 
 const router = Router();
@@ -281,6 +282,16 @@ const upsertChildren = async (
 router.use(requireAuthentication);
 
 router.get(
+  '/lookups/next-code',
+  asyncHandler(async (request, response) => {
+    const branchId = intOrNull(request.query.branchId);
+    if (!branchId) throw AppError.invalid('branchId is required.');
+    const { prefix, code } = await nextBranchScopedCode(branchId, 'tblGuarantor', 'guarantor_code');
+    sendSuccess(response, { prefix, guarantorCode: code });
+  })
+);
+
+router.get(
   '/lookups/tickets',
   asyncHandler(async (request, response) => {
     const memberId = intOrNull(request.query.memberId);
@@ -337,7 +348,7 @@ router.get(
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
 
-    const filters = ['1=1'];
+    const filters = ['g.isPublish = 1'];
     const params: Array<string | number> = [];
 
     if (search) {
@@ -492,7 +503,7 @@ router.get(
        LEFT JOIN tblGuarantorAddress a ON a.guarantor_id = g.guarantor_id
        LEFT JOIN tblGuarantorEmployment e ON e.guarantor_id = g.guarantor_id
        LEFT JOIN tblUser vu ON vu.UserId = g.verified_by
-       WHERE g.guarantor_id = ?
+       WHERE g.guarantor_id = ? AND g.isPublish = 1
        LIMIT 1`,
       [guarantorId]
     );
@@ -666,7 +677,7 @@ router.post(
 
       const [dupMobile] = await connection.query<RowDataPacket[]>(
         `SELECT guarantor_id FROM tblGuarantor
-         WHERE mobile_number = ? AND guarantor_status <> 'Deleted'
+         WHERE mobile_number = ? AND guarantor_status <> 'Deleted' AND isPublish = 1
          LIMIT 1`,
         [mobileNumber]
       );
@@ -682,8 +693,8 @@ router.post(
            guarantor_code, guarantor_type, guarantor_name, father_husband_name, gender, date_of_birth,
            marital_status, occupation, mobile_number, alternate_mobile, email, photo_file_name,
            branch_id, guarantor_status, verification_status, verified_by, verification_date,
-           verification_remarks, remarks, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           verification_remarks, remarks, created_by, createdBy, isPublish, isActive
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
         [
           guarantorCode,
           emptyToNull(body.guarantorType) ?? 'Individual',
@@ -705,6 +716,8 @@ router.post(
           emptyToNull(body.verificationRemarks),
           emptyToNull(body.remarks),
           request.user?.userId ?? null,
+          request.user?.userId ?? null,
+          guarantorStatus === 'Active' ? 1 : 0,
         ]
       );
 
@@ -765,7 +778,7 @@ router.put(
     }
 
     const [existingRows] = await pool.query<RowDataPacket[]>(
-      `SELECT * FROM tblGuarantor WHERE guarantor_id = ? LIMIT 1`,
+      `SELECT * FROM tblGuarantor WHERE guarantor_id = ? AND isPublish = 1 LIMIT 1`,
       [guarantorId]
     );
     if (!existingRows[0]) {
@@ -799,6 +812,8 @@ router.put(
              verification_date = ?,
              verification_remarks = ?,
              remarks = ?,
+             isActive = ?,
+             updatedBy = ?,
              updated_at = CURRENT_TIMESTAMP
          WHERE guarantor_id = ?`,
         [
@@ -820,6 +835,8 @@ router.put(
           dateOrNull(body.verificationDate),
           emptyToNull(body.verificationRemarks),
           emptyToNull(body.remarks),
+          guarantorStatus === 'Active' ? 1 : 0,
+          request.user?.userId ?? null,
           guarantorId,
         ]
       );
@@ -1074,9 +1091,9 @@ router.patch(
       await connection.beginTransaction();
       await connection.query(
         `UPDATE tblGuarantor
-         SET guarantor_status = 'Active', updated_at = CURRENT_TIMESTAMP
+         SET guarantor_status = 'Active', isActive = 1, updatedBy = ?, updated_at = CURRENT_TIMESTAMP
          WHERE guarantor_id = ?`,
-        [guarantorId]
+        [request.user?.userId ?? null, guarantorId]
       );
       await writeStatusHistory(
         connection,
@@ -1118,9 +1135,9 @@ router.patch(
       await connection.beginTransaction();
       await connection.query(
         `UPDATE tblGuarantor
-         SET guarantor_status = 'Inactive', updated_at = CURRENT_TIMESTAMP
+         SET guarantor_status = 'Inactive', isActive = 0, updatedBy = ?, updated_at = CURRENT_TIMESTAMP
          WHERE guarantor_id = ?`,
-        [guarantorId]
+        [request.user?.userId ?? null, guarantorId]
       );
       await writeStatusHistory(
         connection,
@@ -1136,6 +1153,61 @@ router.patch(
         { guarantorId, guarantorStatus: 'Inactive' },
         'Guarantor deactivated'
       );
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  })
+);
+
+router.delete(
+  '/:guarantorId',
+  asyncHandler(async (request, response) => {
+    const guarantorId = Number(request.params.guarantorId);
+    if (!Number.isInteger(guarantorId) || guarantorId < 1) {
+      throw AppError.invalid('Invalid guarantorId.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT guarantor_id, guarantor_status FROM tblGuarantor
+       WHERE guarantor_id = ? AND isPublish = 1 LIMIT 1`,
+      [guarantorId]
+    );
+    if (!rows[0]) {
+      throw AppError.notFound('Guarantor not found.');
+    }
+
+    const [activeLinks] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total FROM tblGuarantorMemberMapping
+       WHERE guarantor_id = ? AND mapping_status IN ('Active', 'Approved', 'Pending')`,
+      [guarantorId]
+    );
+    if (Number(activeLinks[0]?.total ?? 0) > 0) {
+      throw AppError.validation('Guarantor has active guarantees and cannot be deleted.');
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(
+        `UPDATE tblGuarantor
+         SET guarantor_status = 'Deleted', isPublish = 0, isActive = 0, updatedBy = ?,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE guarantor_id = ?`,
+        [request.user?.userId ?? null, guarantorId]
+      );
+      await writeStatusHistory(
+        connection,
+        guarantorId,
+        rows[0].guarantor_status,
+        'Deleted',
+        request.user?.userId ?? null,
+        'Guarantor deleted'
+      );
+      await connection.commit();
+      sendNoData(response, 'Guarantor deleted');
     } catch (error) {
       await connection.rollback();
       throw error;
