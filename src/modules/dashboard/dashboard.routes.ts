@@ -38,6 +38,26 @@ const countOrZero = async (sql: string, params: Array<string | number> = []) => 
   }
 };
 
+const columnCache = new Map<string, Set<string>>();
+
+const columnsOf = async (tableName: string): Promise<Set<string>> => {
+  const cached = columnCache.get(tableName);
+  if (cached) return cached;
+  try {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT COLUMN_NAME AS name
+       FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
+      [tableName]
+    );
+    const columns = new Set(rows.map((row) => String(row.name)));
+    columnCache.set(tableName, columns);
+    return columns;
+  } catch {
+    return new Set();
+  }
+};
+
 router.use(requireAuthentication);
 
 router.get(
@@ -238,6 +258,333 @@ router.get(
       newGroups,
       averageTicket: receiptCount > 0 ? collectionTotal / receiptCount : 0,
       series,
+    });
+  })
+);
+
+type MasterEntityKey =
+  | 'members'
+  | 'chitGroups'
+  | 'enrollments'
+  | 'selfChits'
+  | 'guarantors'
+  | 'accounts'
+  | 'staff'
+  | 'banks';
+
+type MasterEntitySql = {
+  table: string;
+  from: string;
+  where: string;
+  activeExpr: string;
+  dateExpr: string;
+  branchClause: string;
+  branchParamCount: number;
+};
+
+const masterEntitySql = async (key: MasterEntityKey): Promise<MasterEntitySql | null> => {
+  switch (key) {
+    case 'members':
+      return {
+        table: 'tblMember',
+        from: 'tblMember m',
+        where: '1 = 1',
+        activeExpr: `m.status = 'Active'`,
+        dateExpr: 'COALESCE(m.registration_date, DATE(m.created_at))',
+        branchClause: 'm.branch_id = ?',
+        branchParamCount: 1,
+      };
+    case 'chitGroups':
+      return {
+        table: 'tblChitGroup',
+        from: 'tblChitGroup g',
+        where: '1 = 1',
+        activeExpr: `LOWER(g.group_status) IN ('active', 'running', 'commenced')`,
+        dateExpr: 'DATE(g.created_at)',
+        branchClause: 'g.branch_id = ?',
+        branchParamCount: 1,
+      };
+    case 'enrollments':
+      return {
+        table: 'tblChitGroupMember',
+        from: 'tblChitGroupMember gm LEFT JOIN tblChitGroup g ON g.group_id = gm.group_id',
+        where: '1 = 1',
+        activeExpr: `LOWER(COALESCE(gm.member_status, 'active')) NOT IN ('withdrawn', 'inactive', 'removed', 'cancelled', 'closed')`,
+        dateExpr: 'COALESCE(gm.enrollment_date, DATE(gm.created_at))',
+        branchClause: 'g.branch_id = ?',
+        branchParamCount: 1,
+      };
+    case 'selfChits':
+      return {
+        table: 'tblSelfChit',
+        from: 'tblSelfChit s',
+        where: '1 = 1',
+        activeExpr: `s.status = 'Active'`,
+        dateExpr: 'DATE(s.created_at)',
+        branchClause: 's.branch_id = ?',
+        branchParamCount: 1,
+      };
+    case 'guarantors':
+      return {
+        table: 'tblGuarantor',
+        from: 'tblGuarantor gr',
+        where: 'gr.isPublish = 1',
+        activeExpr: `gr.guarantor_status = 'Active'`,
+        dateExpr: 'DATE(gr.created_at)',
+        branchClause: 'gr.branch_id = ?',
+        branchParamCount: 1,
+      };
+    case 'accounts':
+      return {
+        table: 'tblAccount',
+        from: 'tblAccount a',
+        where: '1 = 1',
+        activeExpr: `a.status = 'Active'`,
+        dateExpr: 'DATE(a.created_at)',
+        branchClause: '(a.branch_id = ? OR a.branch_id IS NULL)',
+        branchParamCount: 1,
+      };
+    case 'staff': {
+      const userColumns = await columnsOf('tblUser');
+      const createdColumn = ['CreatedAt', 'created_at', 'createdAt', 'CreatedOn'].find((column) =>
+        userColumns.has(column)
+      );
+      return {
+        table: 'tblUser',
+        from: 'tblUser u LEFT JOIN tblUserOfficialDetails o ON o.userID = u.UserId',
+        where: `u.isPublish = 1 AND (u.Role = 'Employee' OR o.userOfficialDetailsID IS NOT NULL)`,
+        activeExpr: `COALESCE(o.employeeStatus, IF(u.IsActive = 1, 'Active', 'Inactive')) = 'Active'`,
+        dateExpr: createdColumn
+          ? `COALESCE(o.joiningDate, DATE(u.${createdColumn}))`
+          : 'o.joiningDate',
+        branchClause: 'u.branchID = ?',
+        branchParamCount: 1,
+      };
+    }
+    case 'banks':
+      return {
+        table: 'tblBank',
+        from: 'tblBank b',
+        where: 'b.isPublish = 1',
+        activeExpr: `b.status = 'Active'`,
+        dateExpr: 'COALESCE(b.account_opening_date, DATE(b.created_at))',
+        branchClause: `(b.branch_scope = 'All Branches' OR b.default_branch_id = ? OR EXISTS (
+          SELECT 1 FROM tblBankBranchMapping bm WHERE bm.bank_id = b.bank_id AND bm.branch_id = ?))`,
+        branchParamCount: 2,
+      };
+    default:
+      return null;
+  }
+};
+
+const MASTER_ENTITIES: MasterEntityKey[] = [
+  'members',
+  'chitGroups',
+  'enrollments',
+  'selfChits',
+  'guarantors',
+  'accounts',
+  'staff',
+  'banks',
+];
+
+const isoDate = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+const buildBuckets = (from: string, to: string) => {
+  const start = new Date(`${from}T00:00:00`);
+  const end = new Date(`${to}T00:00:00`);
+  const days = Math.round((end.getTime() - start.getTime()) / 86400000);
+  const bucket: 'day' | 'week' | 'month' = days <= 31 ? 'day' : days <= 180 ? 'week' : 'month';
+  const keys: Array<{ key: string; label: string }> = [];
+  const cursor = new Date(start);
+  if (bucket === 'week') {
+    cursor.setDate(cursor.getDate() - ((cursor.getDay() + 6) % 7));
+  } else if (bucket === 'month') {
+    cursor.setDate(1);
+  }
+  while (cursor <= end && keys.length < 400) {
+    if (bucket === 'month') {
+      keys.push({
+        key: isoDate(cursor).slice(0, 7),
+        label: cursor.toLocaleString('en-IN', { month: 'short', year: '2-digit' }),
+      });
+      cursor.setMonth(cursor.getMonth() + 1);
+    } else {
+      keys.push({
+        key: isoDate(cursor),
+        label: cursor.toLocaleString('en-IN', { day: '2-digit', month: 'short' }),
+      });
+      cursor.setDate(cursor.getDate() + (bucket === 'week' ? 7 : 1));
+    }
+  }
+  const keyExpr = (dateExpr: string) =>
+    bucket === 'month'
+      ? `DATE_FORMAT(${dateExpr}, '%Y-%m')`
+      : bucket === 'week'
+        ? `DATE_FORMAT(DATE_SUB(${dateExpr}, INTERVAL WEEKDAY(${dateExpr}) DAY), '%Y-%m-%d')`
+        : `DATE_FORMAT(${dateExpr}, '%Y-%m-%d')`;
+  return { bucket, keys, keyExpr };
+};
+
+router.get(
+  '/masters',
+  asyncHandler(async (request, response) => {
+    const today = isoDate(new Date());
+    const toInput = toDateOnly(request.query.to) ?? today;
+    const fromInput = toDateOnly(request.query.from) ?? `${toInput.slice(0, 7)}-01`;
+    const [from, to] = fromInput <= toInput ? [fromInput, toInput] : [toInput, fromInput];
+    const branchId = Number(request.query.branchId) > 0 ? Number(request.query.branchId) : null;
+
+    const cards: Record<
+      MasterEntityKey,
+      { total: number; active: number; inactive: number; newInPeriod: number }
+    > = {} as never;
+    const scoped = new Map<MasterEntityKey, { sql: MasterEntitySql; where: string; params: Array<string | number> }>();
+
+    for (const key of MASTER_ENTITIES) {
+      cards[key] = { total: 0, active: 0, inactive: 0, newInPeriod: 0 };
+      const sql = await masterEntitySql(key);
+      if (!sql || !(await tableExists(sql.table))) continue;
+      const filters = [sql.where, `(${sql.dateExpr} IS NULL OR ${sql.dateExpr} <= ?)`];
+      const params: Array<string | number> = [to];
+      if (branchId) {
+        filters.push(sql.branchClause);
+        for (let i = 0; i < sql.branchParamCount; i += 1) params.push(branchId);
+      }
+      const where = filters.join(' AND ');
+      scoped.set(key, { sql, where, params });
+      try {
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT COUNT(*) AS total,
+                  COALESCE(SUM(CASE WHEN ${sql.activeExpr} THEN 1 ELSE 0 END), 0) AS active,
+                  COALESCE(SUM(CASE WHEN ${sql.dateExpr} >= ? THEN 1 ELSE 0 END), 0) AS new_in_period
+           FROM ${sql.from}
+           WHERE ${where}`,
+          [from, ...params]
+        );
+        const total = Number(rows[0]?.total ?? 0);
+        const active = Number(rows[0]?.active ?? 0);
+        cards[key] = {
+          total,
+          active,
+          inactive: Math.max(0, total - active),
+          newInPeriod: Number(rows[0]?.new_in_period ?? 0),
+        };
+      } catch {
+        // Leave zeros when a table is missing expected columns.
+      }
+    }
+
+    const { bucket, keys, keyExpr } = buildBuckets(from, to);
+    const trendSeries: Array<'members' | 'enrollments' | 'guarantors'> = [
+      'members',
+      'enrollments',
+      'guarantors',
+    ];
+    const trendMap = new Map(
+      keys.map((item) => [item.key, { ...item, members: 0, enrollments: 0, guarantors: 0 }])
+    );
+    for (const key of trendSeries) {
+      const entry = scoped.get(key);
+      if (!entry) continue;
+      try {
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT ${keyExpr(entry.sql.dateExpr)} AS bucket_key, COUNT(*) AS total
+           FROM ${entry.sql.from}
+           WHERE ${entry.where} AND ${entry.sql.dateExpr} >= ?
+           GROUP BY bucket_key`,
+          [...entry.params, from]
+        );
+        for (const row of rows) {
+          const point = trendMap.get(String(row.bucket_key));
+          if (point) point[key] = Number(row.total ?? 0);
+        }
+      } catch {
+        // Trend stays at zero for this series.
+      }
+    }
+
+    const statusBreakdown = async (key: MasterEntityKey, statusExpr: string) => {
+      const entry = scoped.get(key);
+      if (!entry) return [];
+      try {
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT COALESCE(NULLIF(TRIM(${statusExpr}), ''), 'Unknown') AS status, COUNT(*) AS count
+           FROM ${entry.sql.from}
+           WHERE ${entry.where}
+           GROUP BY status
+           ORDER BY count DESC, status ASC`,
+          entry.params
+        );
+        return rows.map((row) => ({ status: String(row.status), count: Number(row.count ?? 0) }));
+      } catch {
+        return [];
+      }
+    };
+
+    const groupsByStatus = await statusBreakdown('chitGroups', 'g.group_status');
+    const enrollmentsByApproval = await statusBreakdown('enrollments', 'gm.approval_status');
+    const guarantorsByVerification = await statusBreakdown('guarantors', 'gr.verification_status');
+
+    let branchSummary: Array<{
+      branchId: number;
+      branchName: string;
+      members: number;
+      chitGroups: number;
+      enrollments: number;
+      staff: number;
+    }> = [];
+    try {
+      const branchParams: Array<string | number> = [to, to, to, to];
+      const branchFilter = branchId ? 'AND b.branchID = ?' : '';
+      if (branchId) branchParams.push(branchId);
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT b.branchID AS branch_id,
+                b.branchName AS branch_name,
+                (SELECT COUNT(*) FROM tblMember m
+                  WHERE m.branch_id = b.branchID
+                    AND COALESCE(m.registration_date, DATE(m.created_at)) <= ?) AS members,
+                (SELECT COUNT(*) FROM tblChitGroup g
+                  WHERE g.branch_id = b.branchID
+                    AND DATE(g.created_at) <= ?) AS chit_groups,
+                (SELECT COUNT(*) FROM tblChitGroupMember gm
+                  JOIN tblChitGroup g2 ON g2.group_id = gm.group_id
+                  WHERE g2.branch_id = b.branchID
+                    AND COALESCE(gm.enrollment_date, DATE(gm.created_at)) <= ?) AS enrollments,
+                (SELECT COUNT(*) FROM tblUser u
+                  LEFT JOIN tblUserOfficialDetails o ON o.userID = u.UserId
+                  WHERE u.branchID = b.branchID AND u.isPublish = 1
+                    AND (u.Role = 'Employee' OR o.userOfficialDetailsID IS NOT NULL)
+                    AND (o.joiningDate IS NULL OR o.joiningDate <= ?)) AS staff
+         FROM tblBranch b
+         WHERE 1 = 1 ${branchFilter}
+         ORDER BY b.branchName ASC`,
+        branchParams
+      );
+      branchSummary = rows.map((row) => ({
+        branchId: Number(row.branch_id),
+        branchName: String(row.branch_name ?? `Branch ${row.branch_id}`),
+        members: Number(row.members ?? 0),
+        chitGroups: Number(row.chit_groups ?? 0),
+        enrollments: Number(row.enrollments ?? 0),
+        staff: Number(row.staff ?? 0),
+      }));
+    } catch {
+      branchSummary = [];
+    }
+
+    sendSuccess(response, {
+      from,
+      to,
+      branchId,
+      bucket,
+      cards,
+      trend: Array.from(trendMap.values()),
+      groupsByStatus,
+      enrollmentsByApproval,
+      guarantorsByVerification,
+      branchSummary,
     });
   })
 );
