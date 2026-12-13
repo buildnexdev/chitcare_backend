@@ -298,6 +298,21 @@ router.post(
     const authUser = (request as { user?: { userId?: number } }).user;
     const createdBy = authUser?.userId ? Number(authUser.userId) : null;
 
+    const [existing] = await pool.query<RowDataPacket[]>(
+      `SELECT posted_at FROM tblMonthlyAccountsPosting
+       WHERE branch_id = ? AND month = ? AND year = ? AND posting_type = ? AND status = 'Posted'
+       LIMIT 1`,
+      [branchId, month, year, postingType]
+    );
+    if (existing[0]) {
+      const label = postingType === 'PettyCash' ? 'Petty cash' : 'Auction';
+      const postedAt = existing[0].posted_at ? new Date(existing[0].posted_at) : null;
+      throw AppError.exists(
+        `${label} accounts for ${String(month).padStart(2, '0')}/${year} are already posted for this branch` +
+          (postedAt ? ` (on ${postedAt.toLocaleDateString('en-IN')}).` : '.')
+      );
+    }
+
     const [result] = await pool.query<ResultSetHeader>(
       `INSERT INTO tblMonthlyAccountsPosting
          (branch_id, month, year, posting_type, status, posted_at, created_by)

@@ -101,8 +101,8 @@ async function buildMemberFinancePreview(groupMemberId: number) {
     `SELECT gm.group_member_id, gm.group_id, gm.member_id, gm.ticket_number,
             m.member_code,
             COALESCE(NULLIF(TRIM(m.member_name), ''), CONCAT('Member #', m.member_id)) AS subscriber_name,
-            g.group_code, g.group_name, g.chit_duration_months,
-            f.subscription_amount, f.monthly_subscription_amount,
+            g.group_code, g.group_name, f.chit_duration_months,
+            f.monthly_subscription_amount,
             f.late_payment_penalty,
             gm.enrollment_date, g.group_start_date,
             ${memberAddressSubquery('m')} AS member_address
@@ -117,7 +117,7 @@ async function buildMemberFinancePreview(groupMemberId: number) {
   if (!rows[0]) return null;
   const row = rows[0];
   const months = Number(row.chit_duration_months ?? 0) || 0;
-  const monthly = Number(row.subscription_amount ?? row.monthly_subscription_amount ?? 0);
+  const monthly = Number(row.monthly_subscription_amount ?? 0);
   const payable = round2(monthly * (months || 1));
   const paid = 0;
   const netDue = round2(Math.max(0, payable - paid));

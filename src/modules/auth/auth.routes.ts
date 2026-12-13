@@ -335,4 +335,79 @@ router.get(
   })
 );
 
+/* Get the signed-in user's own profile details */
+router.get(
+  '/profile',
+  requireAuthentication,
+  asyncHandler(async (request, response) => {
+    const userId = request.user?.userId;
+    if (!userId) throw AppError.unauthorized('Please sign in again.');
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT u.UserId, u.UserName, u.FullName, u.Email, u.PhoneNumber, u.Role, u.IsActive,
+         u.employeeCode, u.employeePhoto, b.branchName,
+         DATE_FORMAT(u.CreatedAt, '%Y-%m-%d') AS memberSince
+       FROM tblUser u
+       LEFT JOIN tblBranch b ON b.branchID = u.branchID
+       WHERE u.UserId = ? LIMIT 1`,
+      [userId]
+    );
+    const row = rows[0];
+    if (!row) throw AppError.notFound('User not found.');
+    const [login] = await pool.query<RowDataPacket[]>(
+      `SELECT DATE_FORMAT(login_at, '%d %b %Y, %H:%i') AS lastLogin
+       FROM tblLoginHistory WHERE user_id = ? AND login_status = 'Success'
+       ORDER BY login_history_id DESC LIMIT 1`,
+      [userId]
+    ).catch(() => [[] as RowDataPacket[]]);
+    sendSuccess(response, {
+      userId: Number(row.UserId),
+      userName: row.UserName,
+      fullName: row.FullName ?? null,
+      email: row.Email ?? null,
+      phoneNumber: row.PhoneNumber ?? null,
+      role: row.Role,
+      isActive: Boolean(row.IsActive),
+      employeeCode: row.employeeCode ?? null,
+      employeePhoto: row.employeePhoto ?? null,
+      branchName: row.branchName ?? null,
+      memberSince: row.memberSince ?? null,
+      lastLogin: login[0]?.lastLogin ?? null,
+    });
+  })
+);
+
+/* Change the signed-in user's own password */
+router.post(
+  '/change-password',
+  requireAuthentication,
+  asyncHandler(async (request, response) => {
+    const userId = request.user?.userId;
+    if (!userId) throw AppError.unauthorized('Please sign in again.');
+    const currentPassword = typeof request.body?.currentPassword === 'string' ? request.body.currentPassword : '';
+    const newPassword = typeof request.body?.newPassword === 'string' ? request.body.newPassword : '';
+    if (!currentPassword) throw AppError.validation('Enter your current password.');
+    if (newPassword.length < 8 || newPassword.length > 100) {
+      throw AppError.validation('New password must be 8 to 100 characters.');
+    }
+    if (newPassword === currentPassword) {
+      throw AppError.validation('New password must be different from the current password.');
+    }
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT PasswordHash FROM tblUserPassword WHERE UserId = ? AND IsCurrent = 1 LIMIT 1`,
+      [userId]
+    );
+    const stored = rows[0] ? String(rows[0].PasswordHash) : '';
+    const valid = stored && ((await bcrypt.compare(currentPassword, stored)) || currentPassword === stored);
+    if (!valid) throw AppError.validation('Current password is incorrect.');
+
+    const hash = await bcrypt.hash(newPassword, 10);
+    await pool.query(`UPDATE tblUserPassword SET IsCurrent = 0 WHERE UserId = ? AND IsCurrent = 1`, [userId]);
+    await pool.query(`INSERT INTO tblUserPassword (UserId, PasswordHash, IsCurrent) VALUES (?, ?, 1)`, [
+      userId,
+      hash,
+    ]);
+    sendSuccess(response, { userId }, 'Password changed successfully');
+  })
+);
+
 export default router;

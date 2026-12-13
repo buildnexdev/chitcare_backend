@@ -1,3 +1,8 @@
+/* 
+  AUTHOR : Buildnexdev Team
+  DATE : 13/12/2026
+  DESCRIPTION : This file is used to create the app for the HR modules.
+*/
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
@@ -43,6 +48,7 @@ import agentReportRoutes from './modules/agent-reports/agentReport.routes';
 import noticeReportRoutes from './modules/notice-reports/noticeReport.routes';
 import accountReportRoutes from './modules/account-reports/accountReport.routes';
 import newReportRoutes from './modules/new-reports/newReport.routes';
+import consolidationReportRoutes from './modules/consolidation-reports/consolidationReport.routes';
 import memberReceiptRoutes from './modules/member-receipts';
 import subscriptionRefundRoutes from './modules/subscription-refunds';
 import subRefPaymentRoutes from './modules/sub-ref-payments';
@@ -91,6 +97,11 @@ import departmentRoutes from './modules/departments/department.routes';
 import designationRoutes from './modules/designations/designation.routes';
 import employeeRoutes from './modules/hr/employee.routes';
 import hrRoutes from './modules/hr/hr.routes';
+import attendanceRoutes from './modules/hr/attendance.routes';
+import leaveRoutes from './modules/hr/leave.routes';
+import payrollRoutes from './modules/hr/payroll.routes';
+import supportRoutes from './modules/support/support.routes';
+import hrReportRoutes from './modules/hr/hrReports.routes';
 import guarantorRoutes from './modules/guarantors/guarantor.routes';
 import memberRoutes from './modules/members/member.routes';
 import dashboardRoutes from './modules/dashboard/dashboard.routes';
@@ -99,8 +110,10 @@ import routeRoutes from './modules/routes/route.routes';
 import { ApiStatus } from './shared/apiStatus';
 import { sendSuccess } from './shared/apiResponse';
 
+/* Create the app */
 const app = express();
 
+/* Get the allowed origins */
 const allowedOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:5173')
   .split(',')
   .map((origin) => origin.trim())
@@ -159,6 +172,11 @@ app.get('/api/meta/status-codes', (_request, response) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/hr', hrRoutes);
+app.use('/api/attendance', attendanceRoutes);
+app.use('/api/leave', leaveRoutes);
+app.use('/api/payroll', payrollRoutes);
+app.use('/api/support', supportRoutes);
+app.use('/api/hr-reports', hrReportRoutes);
 app.use('/api/employees', employeeRoutes);
 app.use('/api/branches', branchRoutes);
 app.use('/api/branch-settings', branchSettingsRoutes);
@@ -182,6 +200,7 @@ app.use('/api/agent-reports', agentReportRoutes);
 app.use('/api/notice-reports', noticeReportRoutes);
 app.use('/api/account-reports', accountReportRoutes);
 app.use('/api/new-reports', newReportRoutes);
+app.use('/api/consolidation-reports', consolidationReportRoutes);
 app.use('/api/member-receipts', memberReceiptRoutes);
 app.use('/api/subscription-refunds', subscriptionRefundRoutes);
 app.use('/api/sub-ref-payments', subRefPaymentRoutes);

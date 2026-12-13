@@ -236,7 +236,13 @@ async function resolveAccountName(accountId: number | null, fallback: string | n
     return { accountName: fallback, currentBalance: 0 };
   }
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT account_name, current_balance FROM tblAccount WHERE account_id = ? LIMIT 1`,
+    `SELECT a.account_name,
+            COALESCE(bs.current_balance, ob.opening_balance, 0) AS current_balance
+     FROM tblAccount a
+     LEFT JOIN tblAccountOpeningBalance ob ON ob.account_id = a.account_id
+     LEFT JOIN tblAccountBalanceSummary bs ON bs.account_id = a.account_id
+     WHERE a.account_id = ?
+     LIMIT 1`,
     [accountId]
   );
   const row = rows[0];

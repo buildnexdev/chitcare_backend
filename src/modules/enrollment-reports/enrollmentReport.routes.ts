@@ -424,7 +424,7 @@ router.get(
          COALESCE(p.pso_date, g.group_start_date) AS bye_law_date,
          gc.commencement_date,
          gr.guarantor_name,
-         gr.guarantor_contact,
+         gr.mobile_number AS guarantor_contact,
          ${positionExpr} AS position
        FROM tblChitGroupMember gm
        INNER JOIN tblChitGroup g ON g.group_id = gm.group_id

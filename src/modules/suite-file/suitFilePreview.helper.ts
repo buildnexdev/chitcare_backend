@@ -88,8 +88,8 @@ export async function fetchLatestActiveDecree(
 ): Promise<LatestDecreeSnapshot | null> {
   try {
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT decree_date, decree_amt, decree_cost, interest_amt, decree_amount_info,
-              total_interest, no_of_days, int_as_on_decree, decree_amount
+      `SELECT decree_date, decree_amount, decree_cost, interest_amount,
+              interest_before, interest_after, no_of_days
        FROM tblSuitFileDecree
        WHERE suit_file_id = ? AND status = 'Active'
        ORDER BY decree_id DESC
@@ -98,16 +98,18 @@ export async function fetchLatestActiveDecree(
     );
     const row = rows[0];
     if (!row) return null;
-    const decreeAmt = Number(row.decree_amt ?? row.decree_amount ?? 0);
+    const interestAmt = Number(row.interest_amount ?? 0);
     return {
       decreeDate: row.decree_date ? String(row.decree_date).slice(0, 10) : null,
-      decreeAmt,
+      decreeAmt: Number(row.decree_amount ?? 0),
       decreeCost: Number(row.decree_cost ?? 0),
-      interestAmt: Number(row.interest_amt ?? 0),
-      decreeAmountInfo: row.decree_amount_info ? String(row.decree_amount_info) : null,
-      totalInterest: Number(row.total_interest ?? 0),
+      interestAmt,
+      decreeAmountInfo: null,
+      totalInterest:
+        Math.round((Number(row.interest_before ?? 0) + Number(row.interest_after ?? 0)) * 100) / 100 ||
+        interestAmt,
       noOfDays: Number(row.no_of_days ?? 0),
-      intAsOnDecree: Number(row.int_as_on_decree ?? row.interest_amt ?? 0),
+      intAsOnDecree: Number(row.interest_before ?? 0) || interestAmt,
     };
   } catch {
     return null;

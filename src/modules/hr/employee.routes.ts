@@ -394,6 +394,860 @@ router.get('/', async (request, response) => {
   }
 });
 
+const strParam = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
+const isoDateParam = (value: unknown) => {
+  const text = strParam(value);
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '';
+};
+
+const toIso = (value: unknown) => {
+  if (!value) return null;
+  if (value instanceof Date) {
+    const local = new Date(value.getTime() - value.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 10);
+  }
+  const text = String(value).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
+};
+
+const monthsBetween = (fromIso: string, toDate: Date) => {
+  const from = new Date(`${fromIso}T00:00:00`);
+  if (Number.isNaN(from.getTime()) || from > toDate) return 0;
+  let months = (toDate.getFullYear() - from.getFullYear()) * 12 + (toDate.getMonth() - from.getMonth());
+  if (toDate.getDate() < from.getDate()) months -= 1;
+  return Math.max(0, months);
+};
+
+const nameKey = (value: unknown) =>
+  String(value ?? '')
+    .replace(/^(Mr\.|Mrs\.|Ms\.|Dr\.)\s+/i, '')
+    .trim()
+    .toLowerCase();
+
+type AttendanceSummary = { present: number; absent: number; halfDay: number; late: number; leave: number; marked: number };
+
+const emptyAttendance = (): AttendanceSummary => ({ present: 0, absent: 0, halfDay: 0, late: 0, leave: 0, marked: 0 });
+
+/**
+ * HR register: every employee with official, salary, KYC and the selected
+ * month's attendance / leave. Attendance and leave records are matched to the
+ * employee by employee code or name, as the HR entry screens store free text.
+ */
+router.get('/hr-register', async (request, response) => {
+  const search = strParam(request.query.search);
+  const branchId = intOrNull(request.query.branchId);
+  const department = strParam(request.query.department);
+  const designation = strParam(request.query.designation);
+  const status = strParam(request.query.status);
+  const joiningFrom = isoDateParam(request.query.joiningFrom);
+  const joiningTo = isoDateParam(request.query.joiningTo);
+  const monthParam = strParam(request.query.month);
+  const month = /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : new Date().toISOString().slice(0, 7);
+  const monthStart = `${month}-01`;
+  const [year, monthIndex] = month.split('-').map(Number);
+  const monthEnd = `${month}-${String(new Date(year, monthIndex, 0).getDate()).padStart(2, '0')}`;
+
+  const filters = [`(u.Role = 'Employee' OR o.userOfficialDetailsID IS NOT NULL)`, 'u.isPublish = 1'];
+  const params: Array<string | number> = [];
+  if (search) {
+    filters.push(`(u.FullName LIKE ? OR u.employeeCode LIKE ? OR u.PhoneNumber LIKE ? OR o.department LIKE ? OR o.designation LIKE ?)`);
+    const like = `%${search}%`;
+    params.push(like, like, like, like, like);
+  }
+  if (branchId) {
+    filters.push('u.branchID = ?');
+    params.push(branchId);
+  }
+  if (department) {
+    filters.push('o.department = ?');
+    params.push(department);
+  }
+  if (designation) {
+    filters.push('o.designation = ?');
+    params.push(designation);
+  }
+  if (status === 'Active') {
+    filters.push(`COALESCE(o.employeeStatus, IF(u.IsActive = 1, 'Active', 'Inactive')) = 'Active'`);
+  } else if (status === 'Inactive') {
+    filters.push(`COALESCE(o.employeeStatus, IF(u.IsActive = 1, 'Active', 'Inactive')) <> 'Active'`);
+  }
+  if (joiningFrom) {
+    filters.push('o.joiningDate >= ?');
+    params.push(joiningFrom);
+  }
+  if (joiningTo) {
+    filters.push('o.joiningDate <= ?');
+    params.push(joiningTo);
+  }
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT
+       u.UserId AS userID, u.employeeCode, u.FullName AS fullName, u.firstName,
+       u.PhoneNumber AS phoneNumber, u.Email AS email, u.gender, u.dateOfBirth,
+       u.IsActive AS isActive, u.staff_meta AS staffMeta,
+       b.branchName,
+       o.department, o.designation, o.employmentType, o.joiningDate, o.confirmationDate,
+       o.probationPeriod, o.employeeStatus, o.shiftName, o.workLocation,
+       o.basicSalary, o.hra, o.allowances, o.grossSalary, o.pfDeduction, o.esiDeduction,
+       o.otherDeductions, o.netSalary, o.salaryPaymentMode, o.rolePermissions,
+       k.panNumber, k.aadhaarNumber, k.panVerificationStatus, k.aadhaarVerificationStatus,
+       (SELECT COUNT(*) FROM tblUserDocumentDetails d WHERE d.userID = u.UserId) AS documents,
+       (SELECT r.roleName FROM tblUserRoleAssignment a JOIN tblRole r ON r.roleID = a.role_id
+         WHERE a.user_id = u.UserId AND a.status = 'Active'
+         ORDER BY a.assignment_id DESC LIMIT 1) AS roleName
+     FROM tblUser u
+     LEFT JOIN tblUserOfficialDetails o ON o.userID = u.UserId
+     LEFT JOIN tblUserKycDetails k ON k.userID = u.UserId
+     LEFT JOIN tblBranch b ON b.branchID = u.branchID
+     WHERE ${filters.join(' AND ')}
+     ORDER BY u.employeeCode IS NULL, u.employeeCode, u.FullName
+     LIMIT 2000`,
+    params
+  );
+
+  const [hrRows] = await pool.query<RowDataPacket[]>(
+    `SELECT Resource, Payload FROM tblHrRecord
+     WHERE Resource IN ('attendance', 'leaves')`
+  );
+
+  const attendanceByKey = new Map<string, AttendanceSummary>();
+  const leaveByKey = new Map<string, { approvedDays: number; pending: number }>();
+  for (const row of hrRows) {
+    let payload: Record<string, unknown>;
+    try {
+      payload = typeof row.Payload === 'string' ? JSON.parse(row.Payload) : (row.Payload as Record<string, unknown>);
+    } catch {
+      continue;
+    }
+    const keys = [nameKey(payload.employeeCode), nameKey(payload.employeeName)].filter(Boolean);
+    if (!keys.length) continue;
+
+    if (row.Resource === 'attendance') {
+      const date = String(payload.date ?? '').slice(0, 10);
+      if (date < monthStart || date > monthEnd) continue;
+      const state = String(payload.status ?? '').toLowerCase();
+      for (const key of keys) {
+        const summary = attendanceByKey.get(key) ?? emptyAttendance();
+        summary.marked += 1;
+        if (state === 'present') summary.present += 1;
+        else if (state === 'absent') summary.absent += 1;
+        else if (state === 'half day') summary.halfDay += 1;
+        else if (state === 'late') summary.late += 1;
+        else if (state === 'leave') summary.leave += 1;
+        attendanceByKey.set(key, summary);
+      }
+    } else {
+      const start = String(payload.startDate ?? '').slice(0, 10);
+      const end = String(payload.endDate ?? start).slice(0, 10);
+      if (!start || end < monthStart || start > monthEnd) continue;
+      const leaveStatus = String(payload.status ?? 'Pending');
+      const from = start < monthStart ? monthStart : start;
+      const to = end > monthEnd ? monthEnd : end;
+      const days =
+        Math.round((new Date(`${to}T00:00:00`).getTime() - new Date(`${from}T00:00:00`).getTime()) / 86400000) + 1;
+      for (const key of keys) {
+        const summary = leaveByKey.get(key) ?? { approvedDays: 0, pending: 0 };
+        if (leaveStatus === 'Approved') summary.approvedDays += Math.max(0, days);
+        else if (leaveStatus === 'Pending') summary.pending += 1;
+        leaveByKey.set(key, summary);
+      }
+    }
+  }
+
+  const [markedRows] = await pool.query<RowDataPacket[]>(
+    `SELECT userID, status, COUNT(*) AS total
+     FROM tblEmployeeAttendance
+     WHERE attendanceDate BETWEEN ? AND ?
+     GROUP BY userID, status`,
+    [monthStart, monthEnd]
+  );
+  const attendanceByUser = new Map<number, AttendanceSummary>();
+  for (const row of markedRows) {
+    const summary = attendanceByUser.get(Number(row.userID)) ?? emptyAttendance();
+    const total = Number(row.total);
+    summary.marked += total;
+    if (row.status === 'Present' || row.status === 'On Duty') summary.present += total;
+    else if (row.status === 'Absent') summary.absent += total;
+    else if (row.status === 'Half Day') summary.halfDay += total;
+    else if (row.status === 'Late') summary.late += total;
+    else if (row.status === 'Leave') summary.leave += total;
+    attendanceByUser.set(Number(row.userID), summary);
+  }
+
+  const today = new Date();
+  const thisMonth = today.toISOString().slice(0, 7);
+  const data = rows.map((row) => {
+    const meta = parseStaffMeta(row.staffMeta as string | null);
+    const employeeMeta = (meta.employee ?? {}) as Record<string, string>;
+    const joiningDate = toIso(row.joiningDate) ?? (employeeMeta.dateOfJoining || null);
+    const employeeStatus =
+      row.employeeStatus ?? (Number(row.isActive) === 1 ? 'Active' : 'Inactive');
+    const keys = [nameKey(row.employeeCode), nameKey(row.fullName), nameKey(row.firstName)].filter(Boolean);
+    const attendance =
+      attendanceByUser.get(Number(row.userID)) ??
+      keys.map((key) => attendanceByKey.get(key)).find(Boolean) ??
+      emptyAttendance();
+    const leave = keys.map((key) => leaveByKey.get(key)).find(Boolean) ?? { approvedDays: 0, pending: 0 };
+    const gross = Number(row.grossSalary ?? 0) || Number(row.basicSalary ?? 0) + Number(row.hra ?? 0) + Number(row.allowances ?? 0);
+    const deductions = Number(row.pfDeduction ?? 0) + Number(row.esiDeduction ?? 0) + Number(row.otherDeductions ?? 0);
+    const panVerified = row.panVerificationStatus === 'Verified';
+    const aadhaarVerified = row.aadhaarVerificationStatus === 'Verified';
+
+    return {
+      userID: Number(row.userID),
+      employeeCode: row.employeeCode ?? null,
+      fullName: row.fullName ?? row.firstName ?? null,
+      phoneNumber: row.phoneNumber ?? null,
+      email: row.email ?? null,
+      gender: row.gender ?? null,
+      dateOfBirth: toIso(row.dateOfBirth),
+      branchName: row.branchName ?? null,
+      roleName: row.roleName ?? null,
+      department: row.department ?? (employeeMeta.department || null),
+      designation: row.designation ?? (employeeMeta.designation || null),
+      employmentType: row.employmentType ?? null,
+      joiningDate,
+      confirmationDate: toIso(row.confirmationDate),
+      retirementDate: employeeMeta.retirementDate || null,
+      serviceMonths: joiningDate ? monthsBetween(joiningDate, today) : null,
+      isNewJoiner: Boolean(joiningDate && joiningDate.slice(0, 7) === thisMonth),
+      employeeStatus,
+      shiftName: row.shiftName ?? null,
+      workLocation: row.workLocation ?? null,
+      salary: {
+        basic: Number(row.basicSalary ?? 0),
+        hra: Number(row.hra ?? 0),
+        allowances: Number(row.allowances ?? 0),
+        gross,
+        pf: Number(row.pfDeduction ?? 0),
+        esi: Number(row.esiDeduction ?? 0),
+        otherDeductions: Number(row.otherDeductions ?? 0),
+        deductions,
+        net: Number(row.netSalary ?? 0) || gross - deductions,
+        paymentMode: row.salaryPaymentMode ?? null,
+      },
+      pfNumber: employeeMeta.pfNumber || row.rolePermissions || null,
+      panMasked: maskPan(row.panNumber),
+      aadhaarMasked: maskAadhaar(row.aadhaarNumber),
+      kycStatus:
+        row.panNumber || row.aadhaarNumber
+          ? panVerified || aadhaarVerified
+            ? 'Verified'
+            : 'Pending'
+          : 'Missing',
+      documents: Number(row.documents ?? 0),
+      attendance,
+      leave,
+    };
+  });
+
+  const active = data.filter((row) => row.employeeStatus === 'Active');
+  const sum = (values: number[]) => Math.round(values.reduce((total, value) => total + value, 0) * 100) / 100;
+  const [lookupRows] = await pool.query<RowDataPacket[]>(
+    `SELECT DISTINCT o.department, o.designation
+     FROM tblUserOfficialDetails o
+     JOIN tblUser u ON u.UserId = o.userID AND u.isPublish = 1`
+  );
+  const distinct = (key: 'department' | 'designation') =>
+    [...new Set(lookupRows.map((row) => row[key]).filter(Boolean).map(String))].sort();
+
+  sendSuccess(response, {
+    month,
+    data,
+    summary: {
+      total: data.length,
+      active: active.length,
+      inactive: data.length - active.length,
+      newJoiners: data.filter((row) => row.isNewJoiner).length,
+      departments: new Set(data.map((row) => row.department).filter(Boolean)).size,
+      monthlyGross: sum(active.map((row) => row.salary.gross)),
+      monthlyNet: sum(active.map((row) => row.salary.net)),
+      kycPending: data.filter((row) => row.kycStatus !== 'Verified').length,
+      presentDays: sum(data.map((row) => row.attendance.present + row.attendance.late + row.attendance.halfDay * 0.5)),
+      leaveDays: sum(data.map((row) => row.leave.approvedDays)),
+      pendingLeaves: sum(data.map((row) => row.leave.pending)),
+    },
+    lookups: {
+      departments: distinct('department'),
+      designations: distinct('designation'),
+    },
+  });
+});
+
+const HR_SECTIONS = ['experience', 'kyc', 'bank', 'office', 'payroll', 'benefits'] as const;
+type HrSection = (typeof HR_SECTIONS)[number];
+
+const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const IFSC_PATTERN = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+const VERIFICATION_STATUSES = ['Pending', 'Verified', 'Rejected'];
+
+type DbConnection = Awaited<ReturnType<typeof pool.getConnection>>;
+
+const parseUserIdParam = (value: unknown) => {
+  const userID = Number(value);
+  if (!Number.isInteger(userID) || userID < 1) {
+    throw AppError.invalid('Invalid userID.');
+  }
+  return userID;
+};
+
+const jsonColumn = (value: unknown): Record<string, unknown> => {
+  if (!value) return {};
+  if (typeof value === 'string') return parseJsonField<Record<string, unknown>>(value, {});
+  return typeof value === 'object' ? (value as Record<string, unknown>) : {};
+};
+
+const money2 = (value: unknown) => Math.round((numOrNull(value) ?? 0) * 100) / 100;
+
+const optionalDate = (value: unknown, label: string) => {
+  const text = strParam(value);
+  if (!text) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    throw AppError.validation(`${label} must be a valid date.`);
+  }
+  return text;
+};
+
+async function assertEmployeeExists(userID: number) {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT UserId, FullName, staff_meta FROM tblUser WHERE UserId = ? AND isPublish = 1 LIMIT 1`,
+    [userID]
+  );
+  if (!rows[0]) throw AppError.notFound('Employee not found.');
+  return rows[0];
+}
+
+/** Keeps the Staff registration form (which reads staff_meta.employee) in step with HR edits. */
+async function patchStaffMetaEmployee(
+  conn: DbConnection,
+  userID: number,
+  patch: Record<string, string>
+) {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT staff_meta FROM tblUser WHERE UserId = ? LIMIT 1`,
+    [userID]
+  );
+  const raw = (rows[0]?.staff_meta as string | null) ?? '';
+  const meta = parseStaffMeta(raw);
+  const employee = { ...((meta.employee as Record<string, string> | undefined) ?? {}), ...patch };
+  const encoded = `${META_START}\n${JSON.stringify({ ...meta, employee })}\n${META_END}`;
+  const start = raw.indexOf(META_START);
+  const end = raw.indexOf(META_END);
+  const next =
+    start >= 0 && end > start
+      ? `${raw.slice(0, start)}${encoded}${raw.slice(end + META_END.length)}`
+      : encoded;
+  await conn.query(`UPDATE tblUser SET staff_meta = ? WHERE UserId = ?`, [next, userID]);
+}
+
+async function upsertHrProfileColumn(
+  conn: DbConnection,
+  userID: number,
+  column: 'bankDetails' | 'payrollDetails' | 'benefitDetails',
+  value: Record<string, unknown>,
+  actorId: number | null
+) {
+  await conn.query(
+    `INSERT INTO tblUserHrProfile (userID, ${column}, updatedBy) VALUES (?, CAST(? AS JSON), ?)
+     ON DUPLICATE KEY UPDATE ${column} = VALUES(${column}), updatedBy = VALUES(updatedBy)`,
+    [userID, JSON.stringify(value), actorId]
+  );
+}
+
+async function ensureOfficialRow(conn: DbConnection, userID: number, fullName: string | null) {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT userOfficialDetailsID FROM tblUserOfficialDetails WHERE userID = ? LIMIT 1`,
+    [userID]
+  );
+  if (!rows[0]) {
+    await conn.query(
+      `INSERT INTO tblUserOfficialDetails (userID, employeeName, employeeStatus) VALUES (?, ?, 'Active')`,
+      [userID, fullName]
+    );
+  }
+}
+
+async function loadHrProfile(userID: number) {
+  const employee = await loadEmployee(userID);
+  if (!employee) return null;
+
+  const [kycRows] = await pool.query<RowDataPacket[]>(
+    `SELECT panNumber, aadhaarNumber FROM tblUserKycDetails WHERE userID = ? LIMIT 1`,
+    [userID]
+  );
+  const [profileRows] = await pool.query<RowDataPacket[]>(
+    `SELECT bankDetails, payrollDetails, benefitDetails, updatedAt FROM tblUserHrProfile WHERE userID = ? LIMIT 1`,
+    [userID]
+  );
+  const [branchRows] = await pool.query<RowDataPacket[]>(
+    `SELECT b.branchName FROM tblUser u LEFT JOIN tblBranch b ON b.branchID = u.branchID WHERE u.UserId = ? LIMIT 1`,
+    [userID]
+  );
+  const [managerRows] = await pool.query<RowDataPacket[]>(
+    `SELECT UserId AS userID, FullName AS fullName, employeeCode
+     FROM tblUser
+     WHERE Role = 'Employee' AND isPublish = 1 AND IsActive = 1 AND UserId <> ?
+     ORDER BY FullName ASC LIMIT 500`,
+    [userID]
+  );
+
+  const profile = profileRows[0];
+  const meta = parseStaffMeta(employee.personal.staffMeta as string | null);
+  const metaEmployee = (meta.employee as Record<string, string> | undefined) ?? {};
+  const official = (employee.official ?? {}) as Record<string, unknown>;
+
+  return {
+    ...employee,
+    official: {
+      ...official,
+      joiningDate: toIso(official.joiningDate) ?? toIso(metaEmployee.dateOfJoining),
+      confirmationDate: toIso(official.confirmationDate),
+      salaryEffectiveDate: toIso(official.salaryEffectiveDate),
+      department: official.department ?? metaEmployee.department ?? null,
+      designation: official.designation ?? metaEmployee.designation ?? null,
+      companyName: official.companyName ?? metaEmployee.organization ?? null,
+      retirementDate: toIso(metaEmployee.retirementDate),
+    },
+    experience: (employee.experience as RowDataPacket[]).map((row) => ({
+      ...row,
+      joiningDate: toIso(row.joiningDate),
+      relievingDate: toIso(row.relievingDate),
+    })),
+    kycValues: {
+      panNumber: kycRows[0]?.panNumber ?? metaEmployee.itPan ?? null,
+      aadhaarOnFile: Boolean(kycRows[0]?.aadhaarNumber),
+    },
+    documents: (employee.documents as RowDataPacket[]).map((row) => ({
+      ...row,
+      uploadDate: toIso(row.uploadDate),
+      expiryDate: toIso(row.expiryDate),
+    })),
+    branchName: branchRows[0]?.branchName ?? null,
+    pfNumber: metaEmployee.pfNumber || official.rolePermissions || null,
+    bank: jsonColumn(profile?.bankDetails),
+    payroll: jsonColumn(profile?.payrollDetails),
+    benefits: jsonColumn(profile?.benefitDetails),
+    profileUpdatedAt: profile?.updatedAt ?? null,
+    managers: managerRows.map((row) => ({
+      userID: Number(row.userID),
+      fullName: row.fullName,
+      employeeCode: row.employeeCode,
+    })),
+  };
+}
+
+router.get('/:userID/hr-profile', async (request, response) => {
+  const userID = parseUserIdParam(request.params.userID);
+  const profile = await loadHrProfile(userID);
+  if (!profile) throw AppError.notFound('Employee not found.');
+  sendSuccess(response, profile);
+});
+
+router.put('/:userID/hr-profile/:section', async (request, response) => {
+  const userID = parseUserIdParam(request.params.userID);
+  const section = String(request.params.section) as HrSection;
+  if (!HR_SECTIONS.includes(section)) {
+    throw AppError.notFound('Unknown HR profile section.');
+  }
+  const body = (request.body && typeof request.body === 'object' ? request.body : {}) as Record<string, unknown>;
+  const user = await assertEmployeeExists(userID);
+  const actorId = request.user?.userId ?? null;
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    if (section === 'experience') {
+      const isFresher = body.isFresher === true;
+      const items = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : [];
+      const rows = isFresher ? [] : items.filter((item) => strParam(item.previousCompanyName));
+      for (const [index, item] of rows.entries()) {
+        const joining = optionalDate(item.joiningDate, `Experience ${index + 1} joining date`);
+        const relieving = optionalDate(item.relievingDate, `Experience ${index + 1} relieving date`);
+        if (joining && relieving && joining > relieving) {
+          throw AppError.validation(`Experience ${index + 1}: relieving date is before joining date.`);
+        }
+      }
+      await conn.query(`DELETE FROM tblUserExperienceDetails WHERE userID = ?`, [userID]);
+      if (isFresher) {
+        await conn.query(
+          `INSERT INTO tblUserExperienceDetails (userID, isFresher, sortOrder) VALUES (?, 1, 0)`,
+          [userID]
+        );
+      }
+      for (const [index, item] of rows.entries()) {
+        await conn.query(
+          `INSERT INTO tblUserExperienceDetails (
+             userID, isFresher, previousCompanyName, previousDesignation, previousDepartment,
+             employmentType, joiningDate, relievingDate, previousSalary, lastDrawnSalary,
+             totalExperience, reasonForLeaving, previousCompanyHrName, previousCompanyContact,
+             experienceLetterFile, relievingLetterFile, sortOrder
+           ) VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            userID,
+            strParam(item.previousCompanyName),
+            emptyToNull(strParam(item.previousDesignation)),
+            emptyToNull(strParam(item.previousDepartment)),
+            emptyToNull(strParam(item.employmentType)),
+            emptyToNull(strParam(item.joiningDate)),
+            emptyToNull(strParam(item.relievingDate)),
+            numOrNull(item.previousSalary),
+            numOrNull(item.lastDrawnSalary),
+            emptyToNull(strParam(item.totalExperience)),
+            emptyToNull(strParam(item.reasonForLeaving)),
+            emptyToNull(strParam(item.previousCompanyHrName)),
+            emptyToNull(strParam(item.previousCompanyContact)),
+            emptyToNull(item.experienceLetterFile),
+            emptyToNull(item.relievingLetterFile),
+            index,
+          ]
+        );
+      }
+    }
+
+    if (section === 'kyc') {
+      const panNumber = strParam(body.panNumber).toUpperCase();
+      const aadhaarDigits = strParam(body.aadhaarNumber).replace(/\D/g, '');
+      if (panNumber && !PAN_PATTERN.test(panNumber)) {
+        throw AppError.validation('PAN must look like ABCDE1234F.');
+      }
+      if (aadhaarDigits && aadhaarDigits.length !== 12) {
+        throw AppError.validation('Aadhaar number must be 12 digits.');
+      }
+      const aadhaarStatus = VERIFICATION_STATUSES.includes(strParam(body.aadhaarVerificationStatus))
+        ? strParam(body.aadhaarVerificationStatus)
+        : 'Pending';
+      const panStatus = VERIFICATION_STATUSES.includes(strParam(body.panVerificationStatus))
+        ? strParam(body.panVerificationStatus)
+        : 'Pending';
+      const anyVerified = aadhaarStatus === 'Verified' || panStatus === 'Verified';
+      const verifiedDate = optionalDate(body.kycVerifiedDate, 'KYC verified date');
+
+      const [existing] = await conn.query<RowDataPacket[]>(
+        `SELECT userKycDetailsID FROM tblUserKycDetails WHERE userID = ? LIMIT 1`,
+        [userID]
+      );
+      const values = [
+        emptyToNull(panNumber),
+        emptyToNull(strParam(body.voterId).toUpperCase()),
+        emptyToNull(strParam(body.passportNumber).toUpperCase()),
+        emptyToNull(strParam(body.drivingLicenceNumber).toUpperCase()),
+        aadhaarStatus,
+        panStatus,
+        anyVerified ? actorId : null,
+        anyVerified ? verifiedDate ?? new Date().toISOString().slice(0, 10) : null,
+      ];
+      if (existing[0]) {
+        await conn.query(
+          `UPDATE tblUserKycDetails SET
+             panNumber = ?, voterId = ?, passportNumber = ?, drivingLicenceNumber = ?,
+             aadhaarVerificationStatus = ?, panVerificationStatus = ?, kycVerifiedBy = ?, kycVerifiedDate = ?
+           WHERE userID = ?`,
+          [...values, userID]
+        );
+      } else {
+        await conn.query(
+          `INSERT INTO tblUserKycDetails (
+             panNumber, voterId, passportNumber, drivingLicenceNumber,
+             aadhaarVerificationStatus, panVerificationStatus, kycVerifiedBy, kycVerifiedDate, userID
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [...values, userID]
+        );
+      }
+      if (aadhaarDigits) {
+        await conn.query(`UPDATE tblUserKycDetails SET aadhaarNumber = ? WHERE userID = ?`, [
+          aadhaarDigits,
+          userID,
+        ]);
+      }
+      await patchStaffMetaEmployee(conn, userID, { itPan: panNumber });
+    }
+
+    if (section === 'bank') {
+      const accountNumber = strParam(body.accountNumber).replace(/\s/g, '');
+      const confirmAccountNumber = strParam(body.confirmAccountNumber).replace(/\s/g, '');
+      const ifscCode = strParam(body.ifscCode).toUpperCase();
+      if (accountNumber && !/^\d{6,18}$/.test(accountNumber)) {
+        throw AppError.validation('Account number must be 6 to 18 digits.');
+      }
+      if (accountNumber && confirmAccountNumber && accountNumber !== confirmAccountNumber) {
+        throw AppError.validation('Account numbers do not match.');
+      }
+      if (ifscCode && !IFSC_PATTERN.test(ifscCode)) {
+        throw AppError.validation('IFSC must look like SBIN0001234.');
+      }
+      if (accountNumber && (!ifscCode || !strParam(body.bankName))) {
+        throw AppError.validation('Bank name and IFSC are required with an account number.');
+      }
+      await upsertHrProfileColumn(
+        conn,
+        userID,
+        'bankDetails',
+        {
+          accountHolderName: strParam(body.accountHolderName),
+          bankName: strParam(body.bankName),
+          branchName: strParam(body.branchName),
+          accountNumber,
+          ifscCode,
+          accountType: strParam(body.accountType),
+          upiId: strParam(body.upiId),
+          isSalaryAccount: body.isSalaryAccount !== false,
+        },
+        actorId
+      );
+    }
+
+    if (section === 'office') {
+      const joiningDate = optionalDate(body.joiningDate, 'Joining date');
+      const confirmationDate = optionalDate(body.confirmationDate, 'Confirmation date');
+      const retirementDate = optionalDate(body.retirementDate, 'Retirement date');
+      if (joiningDate && confirmationDate && confirmationDate < joiningDate) {
+        throw AppError.validation('Confirmation date cannot be before the joining date.');
+      }
+      if (joiningDate && retirementDate && retirementDate <= joiningDate) {
+        throw AppError.validation('Retirement date must be after the joining date.');
+      }
+      const status = ['Active', 'Inactive', 'On Notice', 'Resigned', 'Terminated'].includes(
+        strParam(body.employeeStatus)
+      )
+        ? strParam(body.employeeStatus)
+        : 'Active';
+      const reportingManagerID = intOrNull(body.reportingManagerID);
+      if (reportingManagerID === userID) {
+        throw AppError.validation('An employee cannot report to themselves.');
+      }
+      const branchID = intOrNull(body.branchID);
+      let branchName: string | null = null;
+      if (branchID) {
+        const [branchRows] = await conn.query<RowDataPacket[]>(
+          `SELECT branchName FROM tblBranch WHERE branchID = ? LIMIT 1`,
+          [branchID]
+        );
+        if (!branchRows[0]) throw AppError.validation('Selected branch was not found.');
+        branchName = String(branchRows[0].branchName);
+      }
+
+      await ensureOfficialRow(conn, userID, user.FullName ?? null);
+      await conn.query(
+        `UPDATE tblUserOfficialDetails SET
+           companyName = ?, branch = ?, department = ?, designation = ?, reportingManagerID = ?,
+           employmentType = ?, joiningDate = ?, probationPeriod = ?, confirmationDate = ?,
+           workLocation = ?, shiftName = ?, weeklyOff = ?, employeeStatus = ?
+         WHERE userID = ?`,
+        [
+          emptyToNull(strParam(body.companyName)),
+          branchName,
+          emptyToNull(strParam(body.department)),
+          emptyToNull(strParam(body.designation)),
+          reportingManagerID,
+          emptyToNull(strParam(body.employmentType)),
+          joiningDate,
+          intOrNull(body.probationPeriod),
+          confirmationDate,
+          emptyToNull(strParam(body.workLocation)),
+          emptyToNull(strParam(body.shiftName)),
+          emptyToNull(strParam(body.weeklyOff)),
+          status,
+          userID,
+        ]
+      );
+      await conn.query(`UPDATE tblUser SET branchID = ?, IsActive = ? WHERE UserId = ?`, [
+        branchID,
+        status === 'Active' || status === 'On Notice' ? 1 : 0,
+        userID,
+      ]);
+      await patchStaffMetaEmployee(conn, userID, {
+        organization: strParam(body.companyName),
+        department: strParam(body.department),
+        designation: strParam(body.designation),
+        dateOfJoining: joiningDate ?? '',
+        retirementDate: retirementDate ?? '',
+      });
+    }
+
+    if (section === 'payroll') {
+      const basic = money2(body.basicSalary);
+      const hra = money2(body.hra);
+      const da = money2(body.da);
+      const otherAllowance = money2(body.otherAllowance);
+      const pf = money2(body.pfDeduction);
+      const esi = money2(body.esiDeduction);
+      const professionalTax = money2(body.professionalTax);
+      const tds = money2(body.tds);
+      const otherDeductions = money2(body.otherDeductions);
+      const amounts = [basic, hra, da, otherAllowance, pf, esi, professionalTax, tds, otherDeductions];
+      if (amounts.some((amount) => amount < 0)) {
+        throw AppError.validation('Salary amounts cannot be negative.');
+      }
+      const gross = basic + hra + da + otherAllowance;
+      const totalDeductions = pf + esi + professionalTax + tds + otherDeductions;
+      if (totalDeductions > gross) {
+        throw AppError.validation('Total deductions cannot exceed the gross salary.');
+      }
+      const net = Math.round((gross - totalDeductions) * 100) / 100;
+      const pfNumber = strParam(body.pfNumber).toUpperCase();
+      const effectiveDate = optionalDate(body.salaryEffectiveDate, 'Salary effective date');
+
+      await ensureOfficialRow(conn, userID, user.FullName ?? null);
+      await conn.query(
+        `UPDATE tblUserOfficialDetails SET
+           basicSalary = ?, hra = ?, allowances = ?, grossSalary = ?, pfDeduction = ?, esiDeduction = ?,
+           otherDeductions = ?, netSalary = ?, salaryPaymentMode = ?, salaryEffectiveDate = ?, rolePermissions = ?
+         WHERE userID = ?`,
+        [
+          basic,
+          hra,
+          da + otherAllowance,
+          gross,
+          pf,
+          esi,
+          professionalTax + tds + otherDeductions,
+          net,
+          emptyToNull(strParam(body.salaryPaymentMode)),
+          effectiveDate,
+          emptyToNull(pfNumber),
+          userID,
+        ]
+      );
+      await upsertHrProfileColumn(
+        conn,
+        userID,
+        'payrollDetails',
+        {
+          da,
+          otherAllowance,
+          professionalTax,
+          tds,
+          otherDeductions,
+          pfApplicable: body.pfApplicable === true,
+          esiApplicable: body.esiApplicable === true,
+          pfNumber,
+          uanNumber: strParam(body.uanNumber),
+          esiNumber: strParam(body.esiNumber),
+          payCycle: strParam(body.payCycle) || 'Monthly',
+          annualCtc: Math.round(gross * 12 * 100) / 100,
+        },
+        actorId
+      );
+      await patchStaffMetaEmployee(conn, userID, {
+        pfNumber,
+        basicSalary: String(basic),
+        hra: String(hra),
+        da: String(da),
+        othersAllowance: String(otherAllowance),
+        deductions: String(totalDeductions),
+        netSalary: String(net),
+      });
+    }
+
+    if (section === 'benefits') {
+      const policies = Array.isArray(body.policies)
+        ? (body.policies as Array<Record<string, unknown>>).map((policy) => ({
+            name: strParam(policy.name),
+            acknowledged: policy.acknowledged === true,
+            acknowledgedOn: policy.acknowledged === true ? optionalDate(policy.acknowledgedOn, 'Policy date') : null,
+          }))
+        : [];
+      await upsertHrProfileColumn(
+        conn,
+        userID,
+        'benefitDetails',
+        {
+          benefits: Array.isArray(body.benefits) ? body.benefits.map(String) : [],
+          insuranceProvider: strParam(body.insuranceProvider),
+          policyNumber: strParam(body.policyNumber),
+          sumInsured: money2(body.sumInsured),
+          insuranceValidTill: optionalDate(body.insuranceValidTill, 'Insurance valid till'),
+          nomineeName: strParam(body.nomineeName),
+          nomineeRelation: strParam(body.nomineeRelation),
+          casualLeave: money2(body.casualLeave),
+          sickLeave: money2(body.sickLeave),
+          earnedLeave: money2(body.earnedLeave),
+          policies: policies.filter((policy) => policy.name),
+          dataConsent: body.dataConsent === true,
+          remarks: strParam(body.remarks),
+        },
+        actorId
+      );
+    }
+
+    await conn.commit();
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    conn.release();
+  }
+
+  sendSuccess(response, await loadHrProfile(userID), 'Details saved successfully');
+});
+
+router.post('/:userID/documents', upload.single('file'), async (request, response) => {
+  const userID = parseUserIdParam(request.params.userID);
+  await assertEmployeeExists(userID);
+  const documentType = strParam(request.body.documentType);
+  const documentName = strParam(request.body.documentName) || documentType;
+  if (!documentName) throw AppError.validation('Document type is required.');
+  if (!request.file) throw AppError.validation('Choose a file to upload.');
+  const expiryDate = optionalDate(request.body.expiryDate, 'Expiry date');
+
+  await pool.query(
+    `INSERT INTO tblUserDocumentDetails (
+       userID, documentName, documentType, documentNumber, filePath, uploadDate, expiryDate, verificationStatus, remarks
+     ) VALUES (?, ?, ?, ?, ?, CURDATE(), ?, 'Pending', ?)`,
+    [
+      userID,
+      documentName,
+      emptyToNull(documentType),
+      emptyToNull(strParam(request.body.documentNumber)),
+      `/uploads/employees/${request.file.filename}`,
+      expiryDate,
+      emptyToNull(strParam(request.body.remarks)),
+    ]
+  );
+  sendSuccess(response, await loadHrProfile(userID), 'Document uploaded');
+});
+
+router.patch('/:userID/documents/:documentId', async (request, response) => {
+  const userID = parseUserIdParam(request.params.userID);
+  const documentId = parseUserIdParam(request.params.documentId);
+  const status = strParam(request.body?.verificationStatus);
+  if (!VERIFICATION_STATUSES.includes(status)) {
+    throw AppError.validation('Choose Pending, Verified or Rejected.');
+  }
+  const [result] = await pool.query<ResultSetHeader>(
+    `UPDATE tblUserDocumentDetails SET verificationStatus = ?, verifiedBy = ?, remarks = COALESCE(?, remarks)
+     WHERE userDocumentDetailsID = ? AND userID = ?`,
+    [
+      status,
+      status === 'Pending' ? null : request.user?.userId ?? null,
+      emptyToNull(strParam(request.body?.remarks)),
+      documentId,
+      userID,
+    ]
+  );
+  if (result.affectedRows === 0) throw AppError.notFound('Document not found.');
+  sendSuccess(response, await loadHrProfile(userID), `Document marked ${status}`);
+});
+
+router.delete('/:userID/documents/:documentId', async (request, response) => {
+  const userID = parseUserIdParam(request.params.userID);
+  const documentId = parseUserIdParam(request.params.documentId);
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT filePath FROM tblUserDocumentDetails WHERE userDocumentDetailsID = ? AND userID = ? LIMIT 1`,
+    [documentId, userID]
+  );
+  if (!rows[0]) throw AppError.notFound('Document not found.');
+  await pool.query(`DELETE FROM tblUserDocumentDetails WHERE userDocumentDetailsID = ?`, [documentId]);
+  const filePath = String(rows[0].filePath ?? '');
+  if (filePath.startsWith('/uploads/employees/')) {
+    const absolute = path.join(uploadsRoot, path.basename(filePath));
+    fs.promises.unlink(absolute).catch(() => undefined);
+  }
+  sendSuccess(response, await loadHrProfile(userID), 'Document deleted');
+});
+
 router.get('/:userID', async (request, response, next) => {
   try {
     const userID = Number(request.params.userID);

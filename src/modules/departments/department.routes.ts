@@ -52,7 +52,34 @@ const mapDepartment = (row: RowDataPacket) => ({
   createdBy: row.created_by ? Number(row.created_by) : null,
 });
 
+async function assertNameAvailable(name: string, branchId: number, excludeId?: number) {
+  const params: Array<string | number> = [name, branchId];
+  let sql = `SELECT department_id FROM tblDepartment WHERE LOWER(department_name) = LOWER(?) AND branch_id = ?`;
+  if (excludeId) {
+    sql += ` AND department_id <> ?`;
+    params.push(excludeId);
+  }
+  const [rows] = await pool.query<RowDataPacket[]>(`${sql} LIMIT 1`, params);
+  if (rows[0]) {
+    throw AppError.exists('A department with this name already exists in the selected branch.');
+  }
+}
+
 router.use(requireAuthentication);
+
+router.get(
+  '/next-code',
+  asyncHandler(async (_request, response) => {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT department_code FROM tblDepartment WHERE department_code REGEXP '^DEP-[0-9]+$'`
+    );
+    const highest = rows.reduce(
+      (max, row) => Math.max(max, Number(String(row.department_code).slice(4)) || 0),
+      0
+    );
+    sendSuccess(response, { code: `DEP-${String(highest + 1).padStart(3, '0')}` });
+  })
+);
 
 router.get(
   '/',
@@ -191,6 +218,7 @@ router.post(
       throw AppError.validation('Selected branch was not found.');
     }
 
+    await assertNameAvailable(departmentName, branchId);
     const departmentHeadId = numOrNull(body.departmentHeadId);
     const status = parseStatus(body.status, 'Active');
 
@@ -250,8 +278,27 @@ router.put(
     if (!branchRows[0]) {
       throw AppError.validation('Selected branch was not found.');
     }
+    if (departmentCode.length > 30 || departmentName.length > 100) {
+      throw AppError.validation('Department code (30) or name (100) is too long.');
+    }
+
+    const [existingRows] = await pool.query<RowDataPacket[]>(
+      `SELECT department_name FROM tblDepartment WHERE department_id = ? LIMIT 1`,
+      [departmentId]
+    );
+    if (!existingRows[0]) {
+      throw AppError.notFound('Department not found.');
+    }
+    await assertNameAvailable(departmentName, branchId, departmentId);
+    const previousName = String(existingRows[0].department_name);
 
     try {
+      if (previousName !== departmentName) {
+        await pool.query(
+          `UPDATE tblUserOfficialDetails SET department = ? WHERE department = ?`,
+          [departmentName, previousName]
+        );
+      }
       const [result] = await pool.query<ResultSetHeader>(
         `UPDATE tblDepartment
          SET department_code = ?, department_name = ?, short_name = ?, branch_id = ?,
@@ -314,6 +361,19 @@ router.delete(
     const departmentId = Number(request.params.departmentId);
     if (!Number.isInteger(departmentId) || departmentId < 1) {
       throw AppError.invalid('Invalid departmentId.');
+    }
+
+    const [usage] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total
+       FROM tblUserOfficialDetails o
+       JOIN tblDepartment d ON d.department_name = o.department
+       WHERE d.department_id = ?`,
+      [departmentId]
+    );
+    if (Number(usage[0]?.total ?? 0) > 0) {
+      throw AppError.validation(
+        'Employees are assigned to this department. Move them or deactivate the department instead.'
+      );
     }
 
     const [result] = await pool.query<ResultSetHeader>(

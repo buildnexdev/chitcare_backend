@@ -25,6 +25,59 @@ const boolToTiny = (value: unknown, fallback = true) => {
   return 1;
 };
 
+const BRANCH_SELECT = `SELECT
+         b.*,
+         u.FullName AS managerName,
+         u.firstName AS managerFirstName,
+         u.lastName AS managerLastName,
+         u.employeeCode AS managerCode,
+         cu.FullName AS createdByName,
+         cu.firstName AS createdByFirstName,
+         cu.lastName AS createdByLastName,
+         uu.FullName AS updatedByName,
+         uu.firstName AS updatedByFirstName,
+         uu.lastName AS updatedByLastName
+       FROM tblBranch b
+       LEFT JOIN tblUser u ON u.UserId = b.branchManagerID
+       LEFT JOIN tblUser cu ON cu.UserId = b.createdBy
+       LEFT JOIN tblUser uu ON uu.UserId = b.updatedBy`;
+
+const mapBranchRow = (row: RowDataPacket) => ({
+  branchID: Number(row.branchID),
+  branchCode: row.branchCode,
+  branchName: row.branchName,
+  branchPhoneNumber: row.branchPhoneNumber,
+  branchMailId: row.branchMailId,
+  branchAddressLine1: row.branchAddressLine1,
+  branchAddressLine2: row.branchAddressLine2,
+  branchAddressLine3: row.branchAddressLine3 ?? null,
+  branchPincode: row.branchPincode,
+  branchDistrict: row.branchDistrict ?? null,
+  branchAccount: row.branchAccount ?? null,
+  bankAccount: row.bankAccount ?? null,
+  branchCity: row.branchCity,
+  branchState: row.branchState,
+  branchCountry: row.branchCountry,
+  branchManagerID: row.branchManagerID ? Number(row.branchManagerID) : null,
+  managerName:
+    row.managerName || `${row.managerFirstName ?? ''} ${row.managerLastName ?? ''}`.trim() || null,
+  managerCode: row.managerCode,
+  isActive: Boolean(row.isActive),
+  isPublish: Boolean(row.isPublish),
+  createdBy: row.createdBy ? Number(row.createdBy) : null,
+  updatedBy: row.updatedBy ? Number(row.updatedBy) : null,
+  createdByName:
+    row.createdByName ||
+    `${row.createdByFirstName ?? ''} ${row.createdByLastName ?? ''}`.trim() ||
+    null,
+  updatedByName:
+    row.updatedByName ||
+    `${row.updatedByFirstName ?? ''} ${row.updatedByLastName ?? ''}`.trim() ||
+    null,
+  createdAt: row.createdAt,
+  updatedAt: row.updatedAt,
+});
+
 router.use(requireAuthentication);
 
 router.get(
@@ -171,6 +224,10 @@ router.get(
       filters.push('b.isPublish = 1');
     }
 
+    const status = typeof request.query.status === 'string' ? request.query.status.trim().toLowerCase() : '';
+    if (status === 'active') filters.push('b.isActive = 1');
+    else if (status === 'inactive') filters.push('b.isActive = 0');
+
     if (search) {
       filters.push(
         `(b.branchCode LIKE ? OR b.branchName LIKE ? OR b.branchCity LIKE ? OR b.branchPhoneNumber LIKE ? OR b.branchMailId LIKE ?)`
@@ -186,22 +243,7 @@ router.get(
     );
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT
-         b.*,
-         u.FullName AS managerName,
-         u.firstName AS managerFirstName,
-         u.lastName AS managerLastName,
-         u.employeeCode AS managerCode,
-         cu.FullName AS createdByName,
-         cu.firstName AS createdByFirstName,
-         cu.lastName AS createdByLastName,
-         uu.FullName AS updatedByName,
-         uu.firstName AS updatedByFirstName,
-         uu.lastName AS updatedByLastName
-       FROM tblBranch b
-       LEFT JOIN tblUser u ON u.UserId = b.branchManagerID
-       LEFT JOIN tblUser cu ON cu.UserId = b.createdBy
-       LEFT JOIN tblUser uu ON uu.UserId = b.updatedBy
+      `${BRANCH_SELECT}
        WHERE ${where}
        ORDER BY b.updatedAt DESC
        LIMIT ? OFFSET ?`,
@@ -209,43 +251,7 @@ router.get(
     );
 
     const data = {
-      data: rows.map((row) => ({
-        branchID: Number(row.branchID),
-        branchCode: row.branchCode,
-        branchName: row.branchName,
-        branchPhoneNumber: row.branchPhoneNumber,
-        branchMailId: row.branchMailId,
-        branchAddressLine1: row.branchAddressLine1,
-        branchAddressLine2: row.branchAddressLine2,
-        branchAddressLine3: row.branchAddressLine3 ?? null,
-        branchPincode: row.branchPincode,
-        branchDistrict: row.branchDistrict ?? null,
-        branchAccount: row.branchAccount ?? null,
-        bankAccount: row.bankAccount ?? null,
-        branchCity: row.branchCity,
-        branchState: row.branchState,
-        branchCountry: row.branchCountry,
-        branchManagerID: row.branchManagerID ? Number(row.branchManagerID) : null,
-        managerName:
-          row.managerName ||
-          `${row.managerFirstName ?? ''} ${row.managerLastName ?? ''}`.trim() ||
-          null,
-        managerCode: row.managerCode,
-        isActive: Boolean(row.isActive),
-        isPublish: Boolean(row.isPublish),
-        createdBy: row.createdBy ? Number(row.createdBy) : null,
-        updatedBy: row.updatedBy ? Number(row.updatedBy) : null,
-        createdByName:
-          row.createdByName ||
-          `${row.createdByFirstName ?? ''} ${row.createdByLastName ?? ''}`.trim() ||
-          null,
-        updatedByName:
-          row.updatedByName ||
-          `${row.updatedByFirstName ?? ''} ${row.updatedByLastName ?? ''}`.trim() ||
-          null,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-      })),
+      data: rows.map(mapBranchRow),
       page,
       pageSize,
       total: Number(countRows[0]?.total ?? 0),
@@ -257,6 +263,25 @@ router.get(
     }
 
     sendSuccess(response, data);
+  })
+);
+
+router.get(
+  '/:branchID',
+  asyncHandler(async (request, response) => {
+    const branchID = Number(request.params.branchID);
+    if (!Number.isInteger(branchID) || branchID < 1) {
+      throw AppError.invalid('Invalid branchID.');
+    }
+
+    const [rows] = await pool.query<RowDataPacket[]>(`${BRANCH_SELECT} WHERE b.branchID = ? LIMIT 1`, [
+      branchID,
+    ]);
+    if (!rows[0]) {
+      throw AppError.notFound('Branch not found.');
+    }
+
+    sendSuccess(response, mapBranchRow(rows[0]));
   })
 );
 

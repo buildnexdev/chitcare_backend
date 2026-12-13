@@ -589,6 +589,725 @@ router.get(
   })
 );
 
+type TxnFlow = 'in' | 'out' | 'none';
+
+type TxnSource = {
+  key: string;
+  table: string;
+  from: string;
+  where: string;
+  date: string;
+  amount: string;
+  branch: string;
+  group: string | null;
+  flow: TxnFlow;
+  requires: string[];
+  typeExpr: string;
+  refExpr: string;
+  partyExpr: string;
+  createdExpr: string;
+  pathFor: (type: string) => string;
+};
+
+const RECEIPT_TYPE_LABEL = `CASE COALESCE(NULLIF(r.receipt_type, ''), 'Member')
+  WHEN 'Daily' THEN 'Daily Receipt'
+  WHEN 'DailyAdj' THEN 'Daily Adj Receipt'
+  WHEN 'Weekly' THEN 'Weekly Receipt'
+  WHEN 'SelfChit' THEN 'Self Chit Receipt'
+  WHEN 'Advance' THEN 'Advance Receipt'
+  ELSE 'Member Receipt' END`;
+
+const ALL_RECEIPTS_WHERE = `COALESCE(r.status, 'Active') <> 'Cancelled'`;
+
+const RECEIPT_LIST_PATHS: Record<string, string> = {
+  'Daily Receipt': '/transactions/members/daily-receipt-entry-list',
+  'Daily Adj Receipt': '/transactions/members/daily-adj-receipt-entry-list',
+  'Weekly Receipt': '/transactions/members/weekly-receipt-entry-list',
+  'Self Chit Receipt': '/transactions/members/self-chit-receipt-entry-list',
+  'Advance Receipt': '/transactions/members/advance-receipt-entry-list',
+  'Member Receipt': '/transactions/members/member-receipt-entry-list',
+};
+
+const VOUCHER_TYPE_LABEL = `CASE v.voucher_type
+  WHEN 'CashReceipt' THEN 'Cash Receipt'
+  WHEN 'CashPayment' THEN 'Cash Payment'
+  WHEN 'PettyCashReceipt' THEN 'Petty Cash Receipt'
+  WHEN 'PettyCashPayment' THEN 'Petty Cash Payment'
+  WHEN 'BankDeposit' THEN 'Bank Deposit'
+  WHEN 'BankPayment' THEN 'Bank Payment'
+  WHEN 'Journal' THEN 'Journal'
+  ELSE v.voucher_type END`;
+
+const VOUCHER_LIST_PATHS: Record<string, string> = {
+  'Cash Receipt': '/transactions/accounts/cash-receipts-list',
+  'Cash Payment': '/transactions/accounts/cash-payments-list',
+  'Petty Cash Receipt': '/transactions/accounts/petty-cash-receipts-list',
+  'Petty Cash Payment': '/transactions/accounts/petty-cash-payments-list',
+  'Bank Deposit': '/transactions/accounts/bank-deposit-entry-list',
+  'Bank Payment': '/transactions/accounts/bank-payments-list',
+  Journal: '/transactions/accounts/journal-voucher-list',
+};
+
+const seriesRef = (alias: string, series: string, no: string) =>
+  `CONCAT_WS('/', NULLIF(${alias}.${series}, ''), ${alias}.${no})`;
+
+const paymentSource = (
+  key: string,
+  table: string,
+  alias: string,
+  typeLabel: string,
+  partyColumn: string,
+  path: string
+): TxnSource => ({
+  key,
+  table,
+  from: `${table} ${alias}`,
+  where: `COALESCE(${alias}.status, 'Active') <> 'Cancelled'`,
+  date: `${alias}.payment_date`,
+  amount: `${alias}.amount`,
+  branch: `${alias}.branch_id`,
+  group: null,
+  flow: 'out',
+  requires: ['payment_date', 'amount', 'branch_id', 'status', 'payment_series', 'payment_no', partyColumn],
+  typeExpr: `'${typeLabel}'`,
+  refExpr: seriesRef(alias, 'payment_series', 'payment_no'),
+  partyExpr: `${alias}.${partyColumn}`,
+  createdExpr: `${alias}.created_at`,
+  pathFor: () => path,
+});
+
+const buildTxnSources = (withGroupJoin: boolean): TxnSource[] => {
+  const receiptFrom = withGroupJoin
+    ? 'tblReceipt r LEFT JOIN tblChitGroup rg ON rg.group_id = r.group_id'
+    : 'tblReceipt r';
+  const receiptBranch = withGroupJoin ? 'COALESCE(r.branch_id, rg.branch_id)' : 'r.branch_id';
+  const receiptBase: Omit<TxnSource, 'key' | 'where'> = {
+    table: 'tblReceipt',
+    from: receiptFrom,
+    date: 'r.receipt_date',
+    amount: 'r.receipt_amount',
+    branch: receiptBranch,
+    group: 'r.group_id',
+    flow: 'in',
+    requires: ['receipt_date', 'receipt_amount', 'branch_id', 'status', 'receipt_type', 'receipt_number', 'subscriber_name', 'group_id'],
+    typeExpr: RECEIPT_TYPE_LABEL,
+    refExpr: 'r.receipt_number',
+    partyExpr: 'r.subscriber_name',
+    createdExpr: 'r.created_at',
+    pathFor: (type) => RECEIPT_LIST_PATHS[type] ?? RECEIPT_LIST_PATHS['Member Receipt'],
+  };
+  return [
+    {
+      ...receiptBase,
+      key: 'memberReceipts',
+      where: `COALESCE(r.status, 'Active') <> 'Cancelled' AND COALESCE(r.receipt_type, 'Member') <> 'Advance'`,
+    },
+    {
+      ...receiptBase,
+      key: 'advanceReceipts',
+      where: `COALESCE(r.status, 'Active') <> 'Cancelled' AND r.receipt_type = 'Advance'`,
+    },
+    {
+      key: 'suitReceipts',
+      table: 'tblSuitFileReceipt',
+      from: 'tblSuitFileReceipt sr',
+      where: `COALESCE(sr.status, 'Active') <> 'Cancelled'`,
+      date: 'sr.receipt_date',
+      amount: 'sr.receipt_amount',
+      branch: 'sr.branch_id',
+      group: 'sr.group_id',
+      flow: 'in',
+      requires: ['receipt_date', 'receipt_amount', 'branch_id', 'status', 'receipt_series', 'receipt_no', 'subscriber_name', 'group_id'],
+      typeExpr: `'Suit File Receipt'`,
+      refExpr: seriesRef('sr', 'receipt_series', 'receipt_no'),
+      partyExpr: 'sr.subscriber_name',
+      createdExpr: 'sr.created_at',
+      pathFor: () => '/transactions/suite-file/suite-filed-receipt-entry-list',
+    },
+    {
+      key: 'voucherReceipts',
+      table: 'tblAccountVoucher',
+      from: 'tblAccountVoucher v',
+      where: `COALESCE(v.status, 'Active') <> 'Cancelled' AND v.voucher_type IN ('CashReceipt', 'PettyCashReceipt', 'BankDeposit')`,
+      date: 'v.voucher_date',
+      amount: 'v.grand_total',
+      branch: 'v.branch_id',
+      group: null,
+      flow: 'in',
+      requires: ['voucher_date', 'grand_total', 'branch_id', 'status', 'voucher_type', 'voucher_series', 'voucher_no', 'header_account_name'],
+      typeExpr: VOUCHER_TYPE_LABEL,
+      refExpr: seriesRef('v', 'voucher_series', 'voucher_no'),
+      partyExpr: 'v.header_account_name',
+      createdExpr: 'v.created_at',
+      pathFor: (type) => VOUCHER_LIST_PATHS[type] ?? VOUCHER_LIST_PATHS['Cash Receipt'],
+    },
+    {
+      key: 'voucherPayments',
+      table: 'tblAccountVoucher',
+      from: 'tblAccountVoucher v',
+      where: `COALESCE(v.status, 'Active') <> 'Cancelled' AND v.voucher_type IN ('CashPayment', 'PettyCashPayment', 'BankPayment')`,
+      date: 'v.voucher_date',
+      amount: 'v.grand_total',
+      branch: 'v.branch_id',
+      group: null,
+      flow: 'out',
+      requires: ['voucher_date', 'grand_total', 'branch_id', 'status', 'voucher_type', 'voucher_series', 'voucher_no', 'header_account_name'],
+      typeExpr: VOUCHER_TYPE_LABEL,
+      refExpr: seriesRef('v', 'voucher_series', 'voucher_no'),
+      partyExpr: 'v.header_account_name',
+      createdExpr: 'v.created_at',
+      pathFor: (type) => VOUCHER_LIST_PATHS[type] ?? VOUCHER_LIST_PATHS['Cash Payment'],
+    },
+    {
+      key: 'journals',
+      table: 'tblAccountVoucher',
+      from: 'tblAccountVoucher v',
+      where: `COALESCE(v.status, 'Active') <> 'Cancelled' AND v.voucher_type = 'Journal'`,
+      date: 'v.voucher_date',
+      amount: 'v.grand_total',
+      branch: 'v.branch_id',
+      group: null,
+      flow: 'none',
+      requires: ['voucher_date', 'grand_total', 'branch_id', 'status', 'voucher_type', 'voucher_series', 'voucher_no', 'header_account_name'],
+      typeExpr: VOUCHER_TYPE_LABEL,
+      refExpr: seriesRef('v', 'voucher_series', 'voucher_no'),
+      partyExpr: 'v.header_account_name',
+      createdExpr: 'v.created_at',
+      pathFor: () => VOUCHER_LIST_PATHS.Journal,
+    },
+    paymentSource('bidPayments', 'tblBidPayment', 'bp', 'Bid Payment', 'paid_to', '/transactions/members/bid-payment-entry-list'),
+    paymentSource('bidAdvances', 'tblBidAdvance', 'ba', 'Bid Advance', 'paid_to', '/transactions/members/bid-advance-entry-list'),
+    paymentSource('subRefPayments', 'tblSubRefPayment', 'sp', 'Sub. Refund Payment', 'subscriber_name', '/transactions/members/payments-to-sub-ref-entry-list'),
+    paymentSource('removalPayments', 'tblRemovalPayment', 'rp', 'Removal Payment', 'cancel_member', '/transactions/members/payments-to-member-removal-entry-list'),
+    paymentSource('creditReturns', 'tblCreditBalanceReturn', 'cb', 'Credit Bal. Return', 'paid_to', '/transactions/members/credit-balance-return-entry-list'),
+    paymentSource('agentCommission', 'tblAgentCommissionPayment', 'ac', 'Agent Commission', 'agent_name', '/transactions/agents/agent-commission-payment-entry-list'),
+    paymentSource('agentAdvance', 'tblAgentAdvancePayment', 'aa', 'Agent Advance', 'agent_name', '/transactions/agents/agent-advance-payment-entry-list'),
+    {
+      key: 'auctions',
+      table: 'tblAuctionEntry',
+      from: 'tblAuctionEntry ae',
+      where: `COALESCE(ae.status, 'Active') <> 'Cancelled'`,
+      date: 'ae.auction_date',
+      amount: 'ae.bid_amount',
+      branch: 'ae.branch_id',
+      group: 'ae.group_id',
+      flow: 'none',
+      requires: ['auction_date', 'bid_amount', 'branch_id', 'status', 'auction_no', 'bidder_name', 'group_id'],
+      typeExpr: `'Auction'`,
+      refExpr: `CONCAT('Auction #', ae.auction_no)`,
+      partyExpr: 'COALESCE(NULLIF(ae.prized_subscriber_name, \'\'), ae.bidder_name)',
+      createdExpr: 'ae.created_at',
+      pathFor: () => '/transactions/members/auction-entry-list',
+    },
+    {
+      key: 'penalties',
+      table: 'tblPenalty',
+      from: 'tblPenalty pn',
+      where: `COALESCE(pn.status, 'Active') <> 'Cancelled'`,
+      date: 'pn.transaction_date',
+      amount: 'pn.total_amount',
+      branch: 'pn.branch_id',
+      group: 'pn.group_id',
+      flow: 'none',
+      requires: ['transaction_date', 'total_amount', 'branch_id', 'status', 'payment_series', 'payment_no', 'member_name'],
+      typeExpr: `'Penalty'`,
+      refExpr: seriesRef('pn', 'payment_series', 'payment_no'),
+      partyExpr: 'pn.member_name',
+      createdExpr: 'pn.created_at',
+      pathFor: () => '/transactions/members/penalties-entry-list',
+    },
+  ];
+};
+
+const shiftIso = (value: string, days: number) => {
+  const date = new Date(`${value}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  return isoDate(date);
+};
+
+router.get(
+  '/transactions',
+  asyncHandler(async (request, response) => {
+    const today = isoDate(new Date());
+    const toInput = toDateOnly(request.query.to) ?? today;
+    const fromInput = toDateOnly(request.query.from) ?? `${toInput.slice(0, 7)}-01`;
+    const [from, to] = fromInput <= toInput ? [fromInput, toInput] : [toInput, fromInput];
+    const branchId = Number(request.query.branchId) > 0 ? Number(request.query.branchId) : null;
+
+    const spanDays =
+      Math.round((new Date(`${to}T00:00:00`).getTime() - new Date(`${from}T00:00:00`).getTime()) / 86400000) + 1;
+    const prevTo = shiftIso(from, -1);
+    const prevFrom = shiftIso(prevTo, -(spanDays - 1));
+
+    const hasGroup = await tableExists('tblChitGroup');
+    const sources = new Map<string, TxnSource>();
+    for (const source of buildTxnSources(hasGroup)) {
+      if (!(await tableExists(source.table))) continue;
+      const columns = await columnsOf(source.table);
+      if (!source.requires.every((column) => columns.has(column))) continue;
+      sources.set(source.key, source);
+    }
+
+    const scope = (source: TxnSource, start: string, end: string, baseWhere = source.where) => {
+      const filters = [baseWhere, `${source.date} >= ?`, `${source.date} <= ?`];
+      const params: Array<string | number> = [start, end];
+      if (branchId) {
+        filters.push(`${source.branch} = ?`);
+        params.push(branchId);
+      }
+      return { where: filters.join(' AND '), params };
+    };
+
+    type Totals = { amount: number; count: number; prevAmount: number; prevCount: number };
+    const totals = new Map<string, Totals>();
+    for (const source of sources.values()) {
+      const { where, params } = scope(source, prevFrom, to);
+      try {
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT
+             COALESCE(SUM(CASE WHEN ${source.date} >= ? THEN ${source.amount} ELSE 0 END), 0) AS amount,
+             COALESCE(SUM(CASE WHEN ${source.date} >= ? THEN 1 ELSE 0 END), 0) AS cnt,
+             COALESCE(SUM(CASE WHEN ${source.date} < ? THEN ${source.amount} ELSE 0 END), 0) AS prev_amount,
+             COALESCE(SUM(CASE WHEN ${source.date} < ? THEN 1 ELSE 0 END), 0) AS prev_cnt
+           FROM ${source.from}
+           WHERE ${where}`,
+          [from, from, from, from, ...params]
+        );
+        totals.set(source.key, {
+          amount: Number(rows[0]?.amount ?? 0),
+          count: Number(rows[0]?.cnt ?? 0),
+          prevAmount: Number(rows[0]?.prev_amount ?? 0),
+          prevCount: Number(rows[0]?.prev_cnt ?? 0),
+        });
+      } catch {
+        totals.set(source.key, { amount: 0, count: 0, prevAmount: 0, prevCount: 0 });
+      }
+    }
+
+    const breakdown = async (key: string, labelExpr: string, extraWhere = '') => {
+      const source = sources.get(key);
+      if (!source) return [];
+      const { where, params } = scope(source, from, to);
+      try {
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT COALESCE(NULLIF(TRIM(${labelExpr}), ''), 'Unknown') AS label_key,
+                  COUNT(*) AS cnt,
+                  COALESCE(SUM(${source.amount}), 0) AS amount
+           FROM ${source.from}
+           WHERE ${where} ${extraWhere}
+           GROUP BY label_key
+           ORDER BY amount DESC, cnt DESC`,
+          params
+        );
+        return rows.map((row) => ({
+          status: String(row.label_key),
+          count: Number(row.cnt ?? 0),
+          amount: Number(row.amount ?? 0),
+        }));
+      } catch {
+        return [];
+      }
+    };
+
+    const mergeBreakdowns = (lists: Array<Array<{ status: string; count: number; amount: number }>>) => {
+      const merged = new Map<string, { status: string; count: number; amount: number }>();
+      for (const list of lists) {
+        for (const row of list) {
+          const entry = merged.get(row.status) ?? { status: row.status, count: 0, amount: 0 };
+          entry.count += row.count;
+          entry.amount += row.amount;
+          merged.set(row.status, entry);
+        }
+      }
+      return Array.from(merged.values()).sort((a, b) => b.amount - a.amount || b.count - a.count);
+    };
+
+    type Card = Totals & {
+      available: boolean;
+      split: Array<{ label: string; amount: number; count: number }>;
+    };
+    const combine = (keys: string[]): Card => {
+      const present = keys.filter((key) => sources.has(key));
+      const card: Card = { available: present.length > 0, amount: 0, count: 0, prevAmount: 0, prevCount: 0, split: [] };
+      for (const key of present) {
+        const t = totals.get(key);
+        if (!t) continue;
+        card.amount += t.amount;
+        card.count += t.count;
+        card.prevAmount += t.prevAmount;
+        card.prevCount += t.prevCount;
+      }
+      return card;
+    };
+    const splitFrom = (rows: Array<{ status: string; count: number; amount: number }>) =>
+      rows.map((row) => ({ label: row.status, amount: row.amount, count: row.count }));
+    const splitByKey = (pairs: Array<[string, string]>) =>
+      pairs
+        .filter(([key]) => sources.has(key))
+        .map(([key, label]) => ({
+          label,
+          amount: totals.get(key)?.amount ?? 0,
+          count: totals.get(key)?.count ?? 0,
+        }));
+
+    const memberByType = await breakdown('memberReceipts', RECEIPT_TYPE_LABEL);
+    const voucherReceiptsByType = await breakdown('voucherReceipts', VOUCHER_TYPE_LABEL);
+    const voucherPaymentsByType = await breakdown('voucherPayments', VOUCHER_TYPE_LABEL);
+    const journalsByType = await breakdown('journals', VOUCHER_TYPE_LABEL);
+
+    const receiptModeExpr = `COALESCE(NULLIF(TRIM(r.mode), ''), NULLIF(TRIM(r.payment_mode), ''))`;
+    const receiptsByMode = sources.has('memberReceipts') && (await columnsOf('tblReceipt')).has('mode')
+      ? mergeBreakdowns([
+          await breakdown('memberReceipts', receiptModeExpr),
+          await breakdown('advanceReceipts', receiptModeExpr),
+        ])
+      : [];
+
+    const chequeStatusExpr = `COALESCE(NULLIF(TRIM(r.cheque_status), ''), 'Pending')`;
+    const receiptColumns = await columnsOf('tblReceipt');
+    const hasReceivedCheques =
+      sources.has('memberReceipts') && receiptColumns.has('cheque_number') && receiptColumns.has('cheque_status');
+    const chequeWhere = `AND COALESCE(r.cheque_number, '') <> ''`;
+    const receivedChequesByStatus = hasReceivedCheques
+      ? mergeBreakdowns([
+          await breakdown('memberReceipts', chequeStatusExpr, chequeWhere),
+          await breakdown('advanceReceipts', chequeStatusExpr, chequeWhere),
+        ])
+      : [];
+
+    let issuedChequesByStatus: Array<{ status: string; count: number; amount: number }> = [];
+    let hasIssuedCheques = false;
+    if (await tableExists('tblIssuedCheque')) {
+      const issuedColumns = await columnsOf('tblIssuedCheque');
+      hasIssuedCheques = ['cheque_status', 'cheque_date', 'amount', 'record_status', 'branch_id'].every((c) =>
+        issuedColumns.has(c)
+      );
+      if (hasIssuedCheques) {
+        try {
+          const params: Array<string | number> = [from, to];
+          if (branchId) params.push(branchId);
+          const [rows] = await pool.query<RowDataPacket[]>(
+            `SELECT COALESCE(NULLIF(TRIM(c.cheque_status), ''), 'To be deposited') AS label_key,
+                    COUNT(*) AS cnt,
+                    COALESCE(SUM(c.amount), 0) AS amount
+             FROM tblIssuedCheque c
+             WHERE c.record_status = 'Active'
+               AND COALESCE(c.cheque_date, DATE(c.created_at)) >= ?
+               AND COALESCE(c.cheque_date, DATE(c.created_at)) <= ?
+               ${branchId ? 'AND c.branch_id = ?' : ''}
+             GROUP BY label_key
+             ORDER BY amount DESC`,
+            params
+          );
+          issuedChequesByStatus = rows.map((row) => ({
+            status: String(row.label_key),
+            count: Number(row.cnt ?? 0),
+            amount: Number(row.amount ?? 0),
+          }));
+        } catch {
+          issuedChequesByStatus = [];
+        }
+      }
+    }
+
+    const isClearedCheque = (status: string) => /honou?r|clear/i.test(status) && !/dis/i.test(status);
+    const isReturnedCheque = (status: string) => /return|bounce|dishon|dis honou?r|stop/i.test(status);
+    const chequeCard: Card = {
+      available: hasReceivedCheques,
+      amount: receivedChequesByStatus.reduce((sum, row) => sum + row.amount, 0),
+      count: receivedChequesByStatus.reduce((sum, row) => sum + row.count, 0),
+      prevAmount: 0,
+      prevCount: 0,
+      split: [
+        { label: 'Cleared', rows: receivedChequesByStatus.filter((row) => isClearedCheque(row.status)) },
+        { label: 'Returned', rows: receivedChequesByStatus.filter((row) => isReturnedCheque(row.status)) },
+        {
+          label: 'Pending',
+          rows: receivedChequesByStatus.filter((row) => !isClearedCheque(row.status) && !isReturnedCheque(row.status)),
+        },
+      ].map((group) => ({
+        label: group.label,
+        amount: group.rows.reduce((sum, row) => sum + row.amount, 0),
+        count: group.rows.reduce((sum, row) => sum + row.count, 0),
+      })),
+    };
+    if (hasReceivedCheques) {
+      const source = sources.get('memberReceipts')!;
+      const { where, params } = scope(source, prevFrom, prevTo, ALL_RECEIPTS_WHERE);
+      try {
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT COUNT(*) AS cnt, COALESCE(SUM(r.receipt_amount), 0) AS amount
+           FROM ${source.from}
+           WHERE ${where} ${chequeWhere}`,
+          params
+        );
+        chequeCard.prevAmount = Number(rows[0]?.amount ?? 0);
+        chequeCard.prevCount = Number(rows[0]?.cnt ?? 0);
+      } catch {
+        // Previous-period comparison stays at zero.
+      }
+    }
+
+    let auctionCard = combine(['auctions']);
+    if (sources.has('auctions')) {
+      const { where, params } = scope(sources.get('auctions')!, from, to);
+      try {
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT COALESCE(SUM(ae.dividend), 0) AS dividend,
+                  COALESCE(SUM(ae.company_commission), 0) AS commission
+           FROM ${sources.get('auctions')!.from}
+           WHERE ${where}`,
+          params
+        );
+        auctionCard = {
+          ...auctionCard,
+          split: [
+            { label: 'Dividend', amount: Number(rows[0]?.dividend ?? 0), count: 0 },
+            { label: 'Commission', amount: Number(rows[0]?.commission ?? 0), count: 0 },
+          ],
+        };
+      } catch {
+        // Auction split stays empty.
+      }
+    }
+
+    const cards: Record<string, Card> = {
+      memberCollection: { ...combine(['memberReceipts']), split: splitFrom(memberByType) },
+      advanceReceipts: { ...combine(['advanceReceipts']), split: [] },
+      auctions: auctionCard,
+      bidPayments: {
+        ...combine(['bidPayments', 'bidAdvances']),
+        split: splitByKey([
+          ['bidPayments', 'Bid Payments'],
+          ['bidAdvances', 'Bid Advances'],
+        ]),
+      },
+      refunds: {
+        ...combine(['subRefPayments', 'removalPayments', 'creditReturns']),
+        split: splitByKey([
+          ['subRefPayments', 'Sub. Refund'],
+          ['removalPayments', 'Removal'],
+          ['creditReturns', 'Credit Return'],
+        ]),
+      },
+      agentPayouts: {
+        ...combine(['agentCommission', 'agentAdvance']),
+        split: splitByKey([
+          ['agentCommission', 'Commission'],
+          ['agentAdvance', 'Advance'],
+        ]),
+      },
+      accountReceipts: { ...combine(['voucherReceipts']), split: splitFrom(voucherReceiptsByType) },
+      accountPayments: { ...combine(['voucherPayments']), split: splitFrom(voucherPaymentsByType) },
+      chequesReceived: chequeCard,
+      penalties: { ...combine(['penalties']), split: [] },
+    };
+
+    const { bucket, keys, keyExpr } = buildBuckets(from, to);
+    const trendMap = new Map(keys.map((item) => [item.key, { ...item, collection: 0, payments: 0 }]));
+    const inflowSources = Array.from(sources.values()).filter((source) => source.flow === 'in');
+    const outflowSources = Array.from(sources.values()).filter((source) => source.flow === 'out');
+    for (const source of [...inflowSources, ...outflowSources]) {
+      const { where, params } = scope(source, from, to);
+      try {
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT ${keyExpr(source.date)} AS bucket_key, COALESCE(SUM(${source.amount}), 0) AS amount
+           FROM ${source.from}
+           WHERE ${where}
+           GROUP BY bucket_key`,
+          params
+        );
+        for (const row of rows) {
+          const point = trendMap.get(String(row.bucket_key));
+          if (!point) continue;
+          if (source.flow === 'in') point.collection += Number(row.amount ?? 0);
+          else point.payments += Number(row.amount ?? 0);
+        }
+      } catch {
+        // Trend stays at zero for this source.
+      }
+    }
+
+    const paymentMix = [
+      ...splitByKey([
+        ['bidPayments', 'Bid Payments'],
+        ['bidAdvances', 'Bid Advances'],
+        ['subRefPayments', 'Sub. Refunds'],
+        ['removalPayments', 'Removal Payments'],
+        ['creditReturns', 'Credit Returns'],
+        ['agentCommission', 'Agent Commission'],
+        ['agentAdvance', 'Agent Advance'],
+      ]),
+      ...voucherPaymentsByType.map((row) => ({ label: row.status, amount: row.amount, count: row.count })),
+    ]
+      .filter((row) => row.amount > 0 || row.count > 0)
+      .sort((a, b) => b.amount - a.amount)
+      .map((row) => ({ status: row.label, count: row.count, amount: row.amount }));
+
+    const vouchersByType = mergeBreakdowns([voucherReceiptsByType, voucherPaymentsByType, journalsByType]);
+
+    let topGroups: Array<{
+      groupId: number;
+      groupCode: string | null;
+      groupName: string;
+      collection: number;
+      receipts: number;
+    }> = [];
+    if (hasGroup && sources.has('memberReceipts')) {
+      const source = sources.get('memberReceipts')!;
+      const { where, params } = scope(source, from, to, ALL_RECEIPTS_WHERE);
+      try {
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT COALESCE(CAST(r.group_id AS CHAR), CONCAT('name:', TRIM(r.chit_group_name))) AS group_key,
+                  MAX(r.group_id) AS group_id,
+                  MAX(rg.group_code) AS group_code,
+                  MAX(COALESCE(rg.group_name, r.chit_group_name)) AS group_name,
+                  COALESCE(SUM(r.receipt_amount), 0) AS collection,
+                  COUNT(*) AS receipts
+           FROM ${source.from}
+           WHERE ${where}
+             AND (r.group_id IS NOT NULL OR COALESCE(TRIM(r.chit_group_name), '') <> '')
+           GROUP BY group_key
+           ORDER BY collection DESC
+           LIMIT 8`,
+          params
+        );
+        topGroups = rows.map((row, index) => ({
+          groupId: row.group_id != null ? Number(row.group_id) : -(index + 1),
+          groupCode: row.group_code ? String(row.group_code) : null,
+          groupName: String(row.group_name ?? row.group_code ?? `Group #${row.group_id}`),
+          collection: Number(row.collection ?? 0),
+          receipts: Number(row.receipts ?? 0),
+        }));
+      } catch {
+        topGroups = [];
+      }
+    }
+
+    const branchTotals = new Map<number, { collection: number; payments: number; receipts: number }>();
+    for (const source of [...inflowSources, ...outflowSources]) {
+      const { where, params } = scope(source, from, to);
+      try {
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT COALESCE(${source.branch}, 0) AS branch_key, COUNT(*) AS cnt, COALESCE(SUM(${source.amount}), 0) AS amount
+           FROM ${source.from}
+           WHERE ${where}
+           GROUP BY branch_key`,
+          params
+        );
+        for (const row of rows) {
+          const id = Number(row.branch_key);
+          const entry = branchTotals.get(id) ?? { collection: 0, payments: 0, receipts: 0 };
+          if (source.flow === 'in') {
+            entry.collection += Number(row.amount ?? 0);
+            entry.receipts += Number(row.cnt ?? 0);
+          } else {
+            entry.payments += Number(row.amount ?? 0);
+          }
+          branchTotals.set(id, entry);
+        }
+      } catch {
+        // Skip this source for the branch summary.
+      }
+    }
+    let branchSummary: Array<{
+      branchId: number;
+      branchName: string;
+      collection: number;
+      payments: number;
+      receipts: number;
+    }> = [];
+    try {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT branchID AS branch_id, branchName AS branch_name
+         FROM tblBranch
+         ${branchId ? 'WHERE branchID = ?' : ''}
+         ORDER BY branchName ASC`,
+        branchId ? [branchId] : []
+      );
+      branchSummary = rows.map((row) => {
+        const id = Number(row.branch_id);
+        const entry = branchTotals.get(id) ?? { collection: 0, payments: 0, receipts: 0 };
+        return { branchId: id, branchName: String(row.branch_name ?? `Branch ${id}`), ...entry };
+      });
+      const unassigned = branchTotals.get(0);
+      if (!branchId && unassigned && (unassigned.collection || unassigned.payments)) {
+        branchSummary.push({ branchId: 0, branchName: 'Unassigned branch', ...unassigned });
+      }
+      branchSummary.sort((a, b) => b.collection + b.payments - (a.collection + a.payments));
+    } catch {
+      branchSummary = [];
+    }
+
+    type RecentRow = {
+      type: string;
+      flow: TxnFlow;
+      refNo: string;
+      date: string | null;
+      party: string | null;
+      amount: number;
+      path: string;
+      createdAt: string;
+    };
+    const recent: RecentRow[] = [];
+    for (const source of sources.values()) {
+      const { where, params } = scope(source, from, to);
+      try {
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT ${source.typeExpr} AS txn_type,
+                  ${source.refExpr} AS ref_no,
+                  DATE_FORMAT(${source.date}, '%Y-%m-%d') AS txn_date,
+                  ${source.partyExpr} AS party,
+                  ${source.amount} AS amount,
+                  DATE_FORMAT(${source.createdExpr}, '%Y-%m-%d %H:%i:%s') AS created_at
+           FROM ${source.from}
+           WHERE ${where}
+           ORDER BY ${source.date} DESC, ${source.createdExpr} DESC
+           LIMIT 8`,
+          params
+        );
+        for (const row of rows) {
+          const type = String(row.txn_type ?? '');
+          recent.push({
+            type,
+            flow: source.flow,
+            refNo: String(row.ref_no ?? ''),
+            date: row.txn_date ? String(row.txn_date) : null,
+            party: row.party ? String(row.party) : null,
+            amount: Number(row.amount ?? 0),
+            path: source.pathFor(type),
+            createdAt: String(row.created_at ?? ''),
+          });
+        }
+      } catch {
+        // Skip this source in recent transactions.
+      }
+    }
+    recent.sort(
+      (a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.createdAt.localeCompare(a.createdAt)
+    );
+
+    sendSuccess(response, {
+      from,
+      to,
+      prevFrom,
+      prevTo,
+      branchId,
+      bucket,
+      cards,
+      trend: Array.from(trendMap.values()),
+      receiptsByMode,
+      paymentMix,
+      vouchersByType,
+      receivedChequesByStatus,
+      issuedChequesByStatus,
+      topGroups,
+      branchSummary,
+      recent: recent.slice(0, 10).map(({ createdAt: _createdAt, ...row }) => row),
+    });
+  })
+);
+
 router.get(
   '/',
   asyncHandler(async (_request, response) => {

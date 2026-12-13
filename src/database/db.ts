@@ -10,6 +10,8 @@ import bcrypt from 'bcryptjs';
 import { flattenPermissionSeedRows } from '../modules/access-control/permissionCatalog';
 import { encryptField, lastDigits } from '../shared/fieldEncryption';
 import { mysqlBaseOptions, mysqlDatabase as database } from './mysqlConfig';
+import { createHrTables } from './hrSchema';
+import { createSupportTables } from './supportSchema';
 
 /* Create a pool of connections to the database */
 export const pool: Pool = mysql.createPool({
@@ -96,6 +98,18 @@ async function ensureStandardColumns(): Promise<void> {
     { column: 'isActive', definition: 'TINYINT(1) NOT NULL DEFAULT 1', aliases: ['isactive', 'is_active'] },
     { column: 'createdBy', definition: 'BIGINT NULL', aliases: ['createdby'], backfillFrom: 'created_by' },
     { column: 'updatedBy', definition: 'BIGINT NULL', aliases: ['updatedby'], backfillFrom: 'updated_by' },
+    {
+      column: 'createdOn',
+      definition: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
+      aliases: ['createdon', 'created_on', 'createdat', 'created_at'],
+    },
+    {
+      column: 'updatedOn',
+      definition: 'DATETIME NULL ON UPDATE CURRENT_TIMESTAMP',
+      aliases: ['updatedon', 'updated_on', 'updatedat', 'updated_at'],
+    },
+    { column: 'companyId', definition: 'BIGINT NULL', aliases: ['companyid', 'company_id'] },
+    { column: 'branchId', definition: 'BIGINT NULL', aliases: ['branchid', 'branch_id'] },
   ];
 
   for (const row of tableRows) {
@@ -5917,6 +5931,8 @@ export async function initDatabase(): Promise<void> {
     console.log('[db] Repaired admin password (admin / admin123)');
   }
 
+  await createHrTables(pool);
+  await createSupportTables(pool);
   await ensureStandardColumns();
 }
 
