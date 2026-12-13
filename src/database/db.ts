@@ -9,25 +9,11 @@ import mysql, { type Pool, type ResultSetHeader, type RowDataPacket } from 'mysq
 import bcrypt from 'bcryptjs';
 import { flattenPermissionSeedRows } from '../modules/access-control/permissionCatalog';
 import { encryptField, lastDigits } from '../shared/fieldEncryption';
-
-/* Database credentials */
-const host = process.env.DB_HOST ?? '127.0.0.1';
-const port = Number(process.env.DB_PORT ?? 3306);
-const user = process.env.DB_USER ?? 'root';
-const password = process.env.DB_PASSWORD ?? 'root';
-const database = process.env.DB_NAME ?? 'chitcare_db';
-
-/* Check if the database port is an integer between 1 and 65535 */
-if (!Number.isInteger(port) || port < 1 || port > 65535) {
-  throw new Error('Database port must be an integer between 1 and 65535.');
-}
+import { mysqlBaseOptions, mysqlDatabase as database } from './mysqlConfig';
 
 /* Create a pool of connections to the database */
 export const pool: Pool = mysql.createPool({
-  host,
-  port,
-  user,
-  password,
+  ...mysqlBaseOptions,
   database,
   waitForConnections: true,
   connectionLimit: 10,
@@ -135,7 +121,7 @@ async function ensureStandardColumns(): Promise<void> {
 
 /* Initialize the database */
 export async function initDatabase(): Promise<void> {
-  const rootConn = await mysql.createConnection({ host, port, user, password });
+  const rootConn = await mysql.createConnection({ ...mysqlBaseOptions });
   try {
     await rootConn.query(`SET GLOBAL max_allowed_packet = 67108864`);
     await rootConn.query(`SET GLOBAL net_read_timeout = 120`);

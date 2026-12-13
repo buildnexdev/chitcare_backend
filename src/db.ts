@@ -3,22 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import mysql, { type Pool, type RowDataPacket } from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
-
-const host = process.env.DB_HOST ?? '127.0.0.1';
-const port = Number(process.env.DB_PORT ?? 3306);
-const user = process.env.DB_USER ?? 'root';
-const password = process.env.DB_PASSWORD ?? 'root';
-const database = process.env.DB_NAME ?? 'chitcare_db';
-
-if (!Number.isInteger(port) || port < 1 || port > 65535) {
-  throw new Error('Database port must be an integer between 1 and 65535.');
-}
+import { mysqlBaseOptions, mysqlDatabase as database } from './database/mysqlConfig';
 
 export const pool: Pool = mysql.createPool({
-  host,
-  port,
-  user,
-  password,
+  ...mysqlBaseOptions,
   database,
   waitForConnections: true,
   connectionLimit: 10,
@@ -40,7 +28,7 @@ async function ensureColumn(table: string, column: string, definition: string): 
 }
 
 export async function initDatabase(): Promise<void> {
-  const rootConn = await mysql.createConnection({ host, port, user, password });
+  const rootConn = await mysql.createConnection({ ...mysqlBaseOptions });
   await rootConn.query(
     `CREATE DATABASE IF NOT EXISTS \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
   );
