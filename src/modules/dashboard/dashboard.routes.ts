@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the dashboard routes.
+ */
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -9,6 +15,9 @@ const router = Router();
 
 const tableExistsCache = new Map<string, boolean>();
 
+/*
+ * This function is used to define the tableExists type.
+*/
 const tableExists = async (tableName: string): Promise<boolean> => {
   const cached = tableExistsCache.get(tableName);
   if (cached !== undefined) return cached;
@@ -29,6 +38,9 @@ const tableExists = async (tableName: string): Promise<boolean> => {
   }
 };
 
+/*
+ * This function is used to define the countOrZero type.
+*/
 const countOrZero = async (sql: string, params: Array<string | number> = []) => {
   try {
     const [rows] = await pool.query<RowDataPacket[]>(sql, params);
@@ -40,6 +52,9 @@ const countOrZero = async (sql: string, params: Array<string | number> = []) => 
 
 const columnCache = new Map<string, Set<string>>();
 
+/*
+ * This function is used to define the columnsOf type.
+*/
 const columnsOf = async (tableName: string): Promise<Set<string>> => {
   const cached = columnCache.get(tableName);
   if (cached) return cached;
@@ -93,13 +108,22 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the PeriodKind type.
+*/
 type PeriodKind = 'day' | 'week' | 'month' | 'year' | 'custom';
 
+/*
+ * This function is used to define the toDateOnly type.
+*/
 const toDateOnly = (value: unknown): string | null => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) return null;
   return value.trim();
 };
 
+/*
+ * This function is used to define the resolvePeriodRange type.
+*/
 const resolvePeriodRange = (
   period: PeriodKind,
   fromInput: string | null,
@@ -262,6 +286,9 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the MasterEntityKey type.
+*/
 type MasterEntityKey =
   | 'members'
   | 'chitGroups'
@@ -272,6 +299,9 @@ type MasterEntityKey =
   | 'staff'
   | 'banks';
 
+/*
+ * This function is used to define the MasterEntitySql type.
+*/
 type MasterEntitySql = {
   table: string;
   from: string;
@@ -282,6 +312,9 @@ type MasterEntitySql = {
   branchParamCount: number;
 };
 
+/*
+ * This function is used to define the masterEntitySql type.
+*/
 const masterEntitySql = async (key: MasterEntityKey): Promise<MasterEntitySql | null> => {
   switch (key) {
     case 'members':
@@ -388,9 +421,15 @@ const MASTER_ENTITIES: MasterEntityKey[] = [
   'banks',
 ];
 
+/*
+ * This function is used to define the isoDate type.
+*/
 const isoDate = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
+/*
+ * This function is used to define the buildBuckets type.
+*/
 const buildBuckets = (from: string, to: string) => {
   const start = new Date(`${from}T00:00:00`);
   const end = new Date(`${to}T00:00:00`);
@@ -589,8 +628,14 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the TxnFlow type.
+*/
 type TxnFlow = 'in' | 'out' | 'none';
 
+/*
+ * This function is used to define the TxnSource type.
+*/
 type TxnSource = {
   key: string;
   table: string;
@@ -648,9 +693,15 @@ const VOUCHER_LIST_PATHS: Record<string, string> = {
   Journal: '/transactions/accounts/journal-voucher-list',
 };
 
+/*
+ * This function is used to define the seriesRef type.
+*/
 const seriesRef = (alias: string, series: string, no: string) =>
   `CONCAT_WS('/', NULLIF(${alias}.${series}, ''), ${alias}.${no})`;
 
+/*
+ * This function is used to define the paymentSource type.
+*/
 const paymentSource = (
   key: string,
   table: string,
@@ -676,6 +727,9 @@ const paymentSource = (
   pathFor: () => path,
 });
 
+/*
+ * This function is used to define the buildTxnSources type.
+*/
 const buildTxnSources = (withGroupJoin: boolean): TxnSource[] => {
   const receiptFrom = withGroupJoin
     ? 'tblReceipt r LEFT JOIN tblChitGroup rg ON rg.group_id = r.group_id'
@@ -819,6 +873,9 @@ const buildTxnSources = (withGroupJoin: boolean): TxnSource[] => {
   ];
 };
 
+/*
+ * This function is used to define the shiftIso type.
+*/
 const shiftIso = (value: string, days: number) => {
   const date = new Date(`${value}T00:00:00`);
   date.setDate(date.getDate() + days);

@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the receipt cancellation routes.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -18,17 +24,26 @@ const CANCELLATION_REASONS = [
   'Other',
 ] as const;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the mapReceipt type.
+*/
 const mapReceipt = (row: RowDataPacket) => ({
   receiptId: Number(row.receipt_id),
   receiptNumber: row.receipt_number,
@@ -43,6 +58,9 @@ const mapReceipt = (row: RowDataPacket) => ({
   status: row.status as 'Active' | 'Cancelled',
 });
 
+/*
+ * This function is used to define the mapCancellation type.
+*/
 const mapCancellation = (row: RowDataPacket) => ({
   cancellationId: Number(row.cancellation_id),
   receiptId: row.receipt_id != null ? Number(row.receipt_id) : null,

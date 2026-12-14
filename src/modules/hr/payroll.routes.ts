@@ -1,8 +1,9 @@
-/* 
-  AUTHOR : Buildnexdev Team
-  DATE : 13/12/2026
-  DESCRIPTION : This file is used to create the payroll routes for the HR modules.
-*/
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file is used to create the payroll routes for the HR modules.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -200,6 +201,9 @@ type ComputedLine = {
   unmarkedDays: number;
 };
 
+/*
+ * This function is used to define the computeLines type.
+*/
 const computeLines = async (month: string, branchId: number | null) => {
   const { daysInMonth, start, end } = monthBounds(month);
   const params: Array<string | number> = [];
@@ -313,6 +317,9 @@ const computeLines = async (month: string, branchId: number | null) => {
   return { daysInMonth, lines, withoutStructure };
 };
 
+/*
+ * This function is used to define the totalsOf type.
+*/
 const totalsOf = (lines: ComputedLine[]) => ({
   employees: lines.length,
   totalGross: round2(lines.reduce((sum, line) => sum + line.grossSalary, 0)),
@@ -320,6 +327,9 @@ const totalsOf = (lines: ComputedLine[]) => ({
   totalNet: round2(lines.reduce((sum, line) => sum + line.netSalary, 0)),
 });
 
+/*
+ * This function is used to define the findRun type.
+*/
 const findRun = async (month: string, branchId: number | null) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT processingID FROM tblSalaryProcessing WHERE payMonth = ? AND branchKey = ? AND isPublish = 1`,
@@ -457,6 +467,9 @@ const LINE_FROM = `FROM tblSalaryProcessingLine l
   LEFT JOIN tblUserOfficialDetails o ON o.userID = u.UserId
   LEFT JOIN tblBranch b ON b.branchID = u.branchID`;
 
+/*
+ * This function is used to define the lineRow type.
+*/
 const lineRow = (row: RowDataPacket) => ({
   lineID: Number(row.lineID),
   processingID: Number(row.processingID),

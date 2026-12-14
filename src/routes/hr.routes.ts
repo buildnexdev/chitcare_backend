@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the hr routes.
+ */
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
@@ -21,7 +27,14 @@ const resources = [
   'settings',
 ] as const;
 
+/*
+ * This function is used to define the Resource type.
+*/
 type Resource = (typeof resources)[number];
+
+/*
+ * This function is used to define the Payload type.
+*/
 type Payload = Record<string, unknown>;
 
 const requiredFields: Partial<Record<Resource, string[]>> = {
@@ -39,6 +52,9 @@ const requiredFields: Partial<Record<Resource, string[]>> = {
   settings: ['key', 'value'],
 };
 
+/*
+ * This function is used to define the uniqueKeyFor type.
+*/
 const uniqueKeyFor = (resource: Resource, payload: Payload): string | null => {
   switch (resource) {
     case 'departments':
@@ -58,12 +74,21 @@ const uniqueKeyFor = (resource: Resource, payload: Payload): string | null => {
   }
 };
 
+/*
+ * This function is used to define the isResource type.
+*/
 const isResource = (value: string): value is Resource =>
   resources.includes(value as Resource);
 
+/*
+ * This function is used to define the asPayload type.
+*/
 const asPayload = (body: unknown): Payload | null =>
   body && typeof body === 'object' && !Array.isArray(body) ? (body as Payload) : null;
 
+/*
+ * This function is used to define the validatePayload type.
+*/
 const validatePayload = (resource: Resource, payload: Payload): string | null => {
   for (const field of requiredFields[resource] ?? []) {
     const value = payload[field];
@@ -74,6 +99,9 @@ const validatePayload = (resource: Resource, payload: Payload): string | null =>
   return null;
 };
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => {
   const payload =
     typeof row.Payload === 'string' ? JSON.parse(row.Payload) : (row.Payload as Payload);

@@ -1,7 +1,16 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the branch code for the shared.
+ */
 import type { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../database/db';
 import { AppError } from './AppError';
 
+/*
+ * This function is used to define the branchCodePrefix type.
+*/
 export const branchCodePrefix = (branchName: string) => {
   const words = branchName
     .replace(/[^A-Za-z0-9\s]/g, ' ')

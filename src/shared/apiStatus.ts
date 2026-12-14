@@ -10,6 +10,9 @@ export const ApiStatus = {
   SERVER_ERROR: 111,
 } as const;
 
+/*
+ * This function is used to define the ApiStatusCode type.
+*/
 export type ApiStatusCode = (typeof ApiStatus)[keyof typeof ApiStatus];
 
 export const ApiStatusHttp: Record<ApiStatusCode, number> = {

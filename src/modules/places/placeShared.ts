@@ -1,20 +1,38 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the place shared for the places.
+ */
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 
+/*
+ * This function is used to define the PlaceStatus type.
+*/
 export type PlaceStatus = 'Active' | 'Inactive';
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 export const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 export const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? n : null;
 };
 
+/*
+ * This function is used to define the parseStatus type.
+*/
 export const parseStatus = (value: unknown, fallback: PlaceStatus = 'Active'): PlaceStatus => {
   const normalized = String(value ?? '')
     .trim()
@@ -24,6 +42,9 @@ export const parseStatus = (value: unknown, fallback: PlaceStatus = 'Active'): P
   return fallback;
 };
 
+/*
+ * This function is used to define the generateSequentialCode type.
+*/
 export const generateSequentialCode = async (
   connection: PoolConnection,
   table: string,
@@ -37,6 +58,9 @@ export const generateSequentialCode = async (
   return `${prefix}${String(next).padStart(digits, '0')}`;
 };
 
+/*
+ * This function is used to define the assertUniqueNameInScope type.
+*/
 export const assertUniqueNameInScope = async (
   table: string,
   nameColumn: string,
@@ -69,6 +93,9 @@ export const assertUniqueNameInScope = async (
   }
 };
 
+/*
+ * This function is used to define the ensureCountry type.
+*/
 export const ensureCountry = async (countryId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT country_id, country_name FROM tblPlaceCountry WHERE country_id = ? LIMIT 1`,
@@ -80,6 +107,9 @@ export const ensureCountry = async (countryId: number) => {
   return rows[0];
 };
 
+/*
+ * This function is used to define the ensureState type.
+*/
 export const ensureState = async (stateId: number, countryId?: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT state_id, state_name, country_id FROM tblPlaceState WHERE state_id = ? LIMIT 1`,
@@ -94,6 +124,9 @@ export const ensureState = async (stateId: number, countryId?: number) => {
   return rows[0];
 };
 
+/*
+ * This function is used to define the ensureDistrict type.
+*/
 export const ensureDistrict = async (districtId: number, stateId?: number, countryId?: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT district_id, district_name, state_id, country_id
@@ -112,6 +145,9 @@ export const ensureDistrict = async (districtId: number, stateId?: number, count
   return rows[0];
 };
 
+/*
+ * This function is used to define the ensureCity type.
+*/
 export const ensureCity = async (
   cityId: number,
   districtId?: number,
@@ -138,6 +174,9 @@ export const ensureCity = async (
   return rows[0];
 };
 
+/*
+ * This function is used to define the ensurePlaceRoute type.
+*/
 export const ensurePlaceRoute = async (routeId: number, cityId?: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT route_id, route_name, city_id, district_id, state_id, country_id, branch_id
@@ -178,6 +217,9 @@ export const resolveDefaultGeoChain = async () => {
   };
 };
 
+/*
+ * This function is used to define the ensureBranchExists type.
+*/
 export const ensureBranchExists = async (branchId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT branchID FROM tblBranch WHERE branchID = ? LIMIT 1`,

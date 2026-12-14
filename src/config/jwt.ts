@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the jwt for the config.
+ */
 export const jwtConfig = {
   algorithm: 'HS256' as const,
   secret: process.env.JWT_SECRET ?? 'chit_dev_jwt_secret_change_me',

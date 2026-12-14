@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the auction entry routes for the auction entries.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,9 +14,15 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the memberNameExpr type.
+*/
 const memberNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.member_name), ''), CONCAT('Member #', ${alias}.member_id))`;
 
+/*
+ * This function is used to define the memberAddressSubquery type.
+*/
 const memberAddressSubquery = (memberIdExpr: string) => `(
   SELECT CONCAT_WS(', ',
     NULLIF(TRIM(ma.address_line1), ''),
@@ -30,23 +42,35 @@ const memberAddressSubquery = (memberIdExpr: string) => `(
   LIMIT 1
 )`;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrZero type.
+*/
 const numOrZero = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
 };
 
+/*
+ * This function is used to define the calcAuctionFields type.
+*/
 export const calcAuctionFields = (input: {
   chitValue: number;
   bidAmount: number;
@@ -79,6 +103,9 @@ export const calcAuctionFields = (input: {
   };
 };
 
+/*
+ * This function is used to define the mapAuctionEntry type.
+*/
 const mapAuctionEntry = (row: RowDataPacket) => ({
   auctionEntryId: Number(row.auction_entry_id),
   branchId: Number(row.branch_id),
@@ -125,6 +152,9 @@ const AUCTION_SELECT = `
   LEFT JOIN tblChitGroup g ON g.group_id = a.group_id
 `;
 
+/*
+ * This function is used to define the loadGroupFinancials type.
+*/
 async function loadGroupFinancials(groupId: number) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT
@@ -140,6 +170,9 @@ async function loadGroupFinancials(groupId: number) {
   return rows[0] ?? null;
 }
 
+/*
+ * This function is used to define the nextAuctionNo type.
+*/
 async function nextAuctionNo(groupId: number) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COALESCE(MAX(auction_no), 0) + 1 AS next_no
@@ -150,6 +183,9 @@ async function nextAuctionNo(groupId: number) {
   return Number(rows[0]?.next_no ?? 1);
 }
 
+/*
+ * This function is used to define the buildPreview type.
+*/
 async function buildPreview(branchId: number, groupId: number, ticketNumber: string | null) {
   const groupRow = await loadGroupFinancials(groupId);
   if (!groupRow || Number(groupRow.branch_id) !== branchId) return null;
@@ -315,6 +351,9 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the resolveDerivedForSave type.
+*/
 async function resolveDerivedForSave(body: Record<string, unknown>, groupId: number) {
   const groupRow = await loadGroupFinancials(groupId);
   const chitValue =

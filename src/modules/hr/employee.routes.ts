@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the employee routes for the hr.
+ */
 import { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,11 +34,17 @@ const upload = multer({
   limits: { fileSize: 8 * 1024 * 1024 },
 });
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return value;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
@@ -51,6 +63,9 @@ const parseJsonField = <T>(value: unknown, fallback: T): T => {
   return fallback;
 };
 
+/*
+ * This function is used to define the maskAadhaar type.
+*/
 const maskAadhaar = (value: string | null | undefined) => {
   if (!value) return null;
   const digits = value.replace(/\D/g, '');
@@ -58,12 +73,18 @@ const maskAadhaar = (value: string | null | undefined) => {
   return `XXXX-XXXX-${digits.slice(-4)}`;
 };
 
+/*
+ * This function is used to define the maskPan type.
+*/
 const maskPan = (value: string | null | undefined) => {
   if (!value) return null;
   if (value.length < 4) return '****';
   return `${value.slice(0, 2)}******${value.slice(-2)}`;
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
@@ -73,6 +94,9 @@ const intOrNull = (value: unknown) => {
 const META_START = '---STAFF_META---';
 const META_END = '---END_STAFF_META---';
 
+/*
+ * This function is used to define the parseStaffMeta type.
+*/
 const parseStaffMeta = (raw?: string | null): Record<string, unknown> => {
   if (!raw) return {};
   const start = raw.indexOf(META_START);
@@ -85,6 +109,9 @@ const parseStaffMeta = (raw?: string | null): Record<string, unknown> => {
   }
 };
 
+/*
+ * This function is used to define the activityFromMeta type.
+*/
 const activityFromMeta = (meta: Record<string, unknown>) => {
   const flags: string[] = [];
   if (meta.introducedAsMember) flags.push('M');
@@ -95,6 +122,9 @@ const activityFromMeta = (meta: Record<string, unknown>) => {
   return flags.join(', ') || 'S';
 };
 
+/*
+ * This function is used to define the assertPhoneAvailable type.
+*/
 async function assertPhoneAvailable(
   phoneNumber: string,
   excludeUserId?: number
@@ -113,6 +143,9 @@ async function assertPhoneAvailable(
   }
 }
 
+/*
+ * This function is used to define the upsertUserPassword type.
+*/
 async function upsertUserPassword(
   conn: Awaited<ReturnType<typeof pool.getConnection>>,
   userID: number,
@@ -128,6 +161,9 @@ async function upsertUserPassword(
   );
 }
 
+/*
+ * This function is used to define the assertRoleAvailable type.
+*/
 async function assertRoleAvailable(roleId: number | null): Promise<void> {
   if (!roleId) return;
   const [rows] = await pool.query<RowDataPacket[]>(
@@ -139,6 +175,9 @@ async function assertRoleAvailable(roleId: number | null): Promise<void> {
   }
 }
 
+/*
+ * This function is used to define the syncStaffRole type.
+*/
 async function syncStaffRole(
   conn: Awaited<ReturnType<typeof pool.getConnection>>,
   userID: number,
@@ -167,6 +206,9 @@ async function syncStaffRole(
   );
 }
 
+/*
+ * This function is used to define the nextEmployeeCode type.
+*/
 async function nextEmployeeCode(): Promise<string> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total FROM tblUser WHERE Role <> 'Admin' OR Role IS NULL`
@@ -175,6 +217,9 @@ async function nextEmployeeCode(): Promise<string> {
   return `EMP${String(next).padStart(4, '0')}`;
 }
 
+/*
+ * This function is used to define the loadEmployee type.
+*/
 async function loadEmployee(userID: number) {
   const [users] = await pool.query<RowDataPacket[]>(
     `SELECT * FROM tblUser WHERE UserId = ? AND isPublish = 1 LIMIT 1`,
@@ -394,13 +439,22 @@ router.get('/', async (request, response) => {
   }
 });
 
+/*
+ * This function is used to define the strParam type.
+*/
 const strParam = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 
+/*
+ * This function is used to define the isoDateParam type.
+*/
 const isoDateParam = (value: unknown) => {
   const text = strParam(value);
   return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '';
 };
 
+/*
+ * This function is used to define the toIso type.
+*/
 const toIso = (value: unknown) => {
   if (!value) return null;
   if (value instanceof Date) {
@@ -411,6 +465,9 @@ const toIso = (value: unknown) => {
   return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
 };
 
+/*
+ * This function is used to define the monthsBetween type.
+*/
 const monthsBetween = (fromIso: string, toDate: Date) => {
   const from = new Date(`${fromIso}T00:00:00`);
   if (Number.isNaN(from.getTime()) || from > toDate) return 0;
@@ -419,14 +476,23 @@ const monthsBetween = (fromIso: string, toDate: Date) => {
   return Math.max(0, months);
 };
 
+/*
+ * This function is used to define the nameKey type.
+*/
 const nameKey = (value: unknown) =>
   String(value ?? '')
     .replace(/^(Mr\.|Mrs\.|Ms\.|Dr\.)\s+/i, '')
     .trim()
     .toLowerCase();
 
+/*
+ * This function is used to define the AttendanceSummary type.
+*/
 type AttendanceSummary = { present: number; absent: number; halfDay: number; late: number; leave: number; marked: number };
 
+/*
+ * This function is used to define the emptyAttendance type.
+*/
 const emptyAttendance = (): AttendanceSummary => ({ present: 0, absent: 0, halfDay: 0, late: 0, leave: 0, marked: 0 });
 
 /**
@@ -676,14 +742,24 @@ router.get('/hr-register', async (request, response) => {
 });
 
 const HR_SECTIONS = ['experience', 'kyc', 'bank', 'office', 'payroll', 'benefits'] as const;
+
+/*
+ * This function is used to define the HrSection type.
+*/
 type HrSection = (typeof HR_SECTIONS)[number];
 
 const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 const IFSC_PATTERN = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const VERIFICATION_STATUSES = ['Pending', 'Verified', 'Rejected'];
 
+/*
+ * This function is used to define the DbConnection type.
+*/
 type DbConnection = Awaited<ReturnType<typeof pool.getConnection>>;
 
+/*
+ * This function is used to define the parseUserIdParam type.
+*/
 const parseUserIdParam = (value: unknown) => {
   const userID = Number(value);
   if (!Number.isInteger(userID) || userID < 1) {
@@ -692,14 +768,23 @@ const parseUserIdParam = (value: unknown) => {
   return userID;
 };
 
+/*
+ * This function is used to define the jsonColumn type.
+*/
 const jsonColumn = (value: unknown): Record<string, unknown> => {
   if (!value) return {};
   if (typeof value === 'string') return parseJsonField<Record<string, unknown>>(value, {});
   return typeof value === 'object' ? (value as Record<string, unknown>) : {};
 };
 
+/*
+ * This function is used to define the money2 type.
+*/
 const money2 = (value: unknown) => Math.round((numOrNull(value) ?? 0) * 100) / 100;
 
+/*
+ * This function is used to define the optionalDate type.
+*/
 const optionalDate = (value: unknown, label: string) => {
   const text = strParam(value);
   if (!text) return null;
@@ -709,6 +794,9 @@ const optionalDate = (value: unknown, label: string) => {
   return text;
 };
 
+/*
+ * This function is used to define the assertEmployeeExists type.
+*/
 async function assertEmployeeExists(userID: number) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT UserId, FullName, staff_meta FROM tblUser WHERE UserId = ? AND isPublish = 1 LIMIT 1`,
@@ -741,6 +829,9 @@ async function patchStaffMetaEmployee(
   await conn.query(`UPDATE tblUser SET staff_meta = ? WHERE UserId = ?`, [next, userID]);
 }
 
+/*
+ * This function is used to define the upsertHrProfileColumn type.
+*/
 async function upsertHrProfileColumn(
   conn: DbConnection,
   userID: number,
@@ -755,6 +846,9 @@ async function upsertHrProfileColumn(
   );
 }
 
+/*
+ * This function is used to define the ensureOfficialRow type.
+*/
 async function ensureOfficialRow(conn: DbConnection, userID: number, fullName: string | null) {
   const [rows] = await conn.query<RowDataPacket[]>(
     `SELECT userOfficialDetailsID FROM tblUserOfficialDetails WHERE userID = ? LIMIT 1`,
@@ -768,6 +862,9 @@ async function ensureOfficialRow(conn: DbConnection, userID: number, fullName: s
   }
 }
 
+/*
+ * This function is used to define the loadHrProfile type.
+*/
 async function loadHrProfile(userID: number) {
   const employee = await loadEmployee(userID);
   if (!employee) return null;

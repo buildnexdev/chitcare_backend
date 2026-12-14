@@ -1,6 +1,15 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the mysql config for the database.
+ */
 import 'dotenv/config';
 import type { ConnectionOptions } from 'mysql2/promise';
 
+/*
+ * This function is used to define the envFlag type.
+*/
 function envFlag(name: string, defaultValue = false): boolean {
   const raw = process.env[name];
   if (raw == null || raw === '') {

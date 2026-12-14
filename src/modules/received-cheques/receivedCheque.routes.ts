@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the received cheque routes for the received cheques.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -17,23 +23,35 @@ const CHEQUE_STATUSES = [
   'Cancelled',
 ] as const;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrZero type.
+*/
 const numOrZero = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
 };
 
+/*
+ * This function is used to define the mapLine type.
+*/
 const mapLine = (row: RowDataPacket) => ({
   receiptId: Number(row.receipt_id),
   receiptDate: row.receipt_date ? String(row.receipt_date).slice(0, 10) : null,
@@ -50,6 +68,9 @@ const mapLine = (row: RowDataPacket) => ({
   totalAmount: Number(row.receipt_amount ?? 0),
 });
 
+/*
+ * This function is used to define the mapLookup type.
+*/
 const mapLookup = (header: RowDataPacket, lines: RowDataPacket[]) => ({
   branchId: Number(header.branch_id),
   branchName: header.branch_name ?? null,

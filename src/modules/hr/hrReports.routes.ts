@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the hr reports routes.
+ */
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';

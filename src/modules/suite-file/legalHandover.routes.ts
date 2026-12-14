@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the legal handover routes for the suite file.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -10,26 +16,41 @@ const router = Router();
 
 const HANDOVER_STATUSES = ['Draft', 'Submitted', 'Accepted', 'Rejected'] as const;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrZero type.
+*/
 const numOrZero = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
 };
 
+/*
+ * This function is used to define the memberNameExpr type.
+*/
 const memberNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.member_name), ''), CONCAT('Member #', ${alias}.member_id))`;
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   handoverId: Number(row.handover_id),
   handoverReference: row.handover_reference,
@@ -88,6 +109,9 @@ const detailJoins = `
   LEFT JOIN tblAdvocate adv ON adv.advocate_id = h.assigned_advocate_id
 `;
 
+/*
+ * This function is used to define the generateReference type.
+*/
 const generateReference = async () => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total FROM tblLegalHandover`
@@ -95,6 +119,9 @@ const generateReference = async () => {
   return `LH${String(Number(rows[0]?.total ?? 0) + 1).padStart(3, '0')}`;
 };
 
+/*
+ * This function is used to define the buildFinancePreview type.
+*/
 const buildFinancePreview = async (groupMemberId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT

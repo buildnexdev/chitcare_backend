@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the advocate routes for the suite file.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -9,17 +15,26 @@ import { cityJoinClause, cityNameSelect, hasPlaceCityTable } from './placeCitySq
 
 const router = Router();
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the parseStatus type.
+*/
 const parseStatus = (value: unknown, fallback = 'Active') => {
   const normalized = String(value ?? '')
     .trim()
@@ -29,6 +44,9 @@ const parseStatus = (value: unknown, fallback = 'Active') => {
   return fallback;
 };
 
+/*
+ * This function is used to define the generateAdvocateCode type.
+*/
 const generateAdvocateCode = async (connection: PoolConnection) => {
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total FROM tblAdvocate`
@@ -37,6 +55,9 @@ const generateAdvocateCode = async (connection: PoolConnection) => {
   return `ADV${String(next).padStart(3, '0')}`;
 };
 
+/*
+ * This function is used to define the assertBranch type.
+*/
 const assertBranch = async (branchId: number) => {
   const [branchRows] = await pool.query<RowDataPacket[]>(
     `SELECT branchID FROM tblBranch WHERE branchID = ? LIMIT 1`,
@@ -47,6 +68,9 @@ const assertBranch = async (branchId: number) => {
   }
 };
 
+/*
+ * This function is used to define the assertAdvocateNameUnique type.
+*/
 const assertAdvocateNameUnique = async (advocateName: string, excludeId?: number) => {
   const params: Array<string | number> = [advocateName.toLowerCase()];
   let sql = `SELECT advocate_id FROM tblAdvocate WHERE LOWER(TRIM(advocate_name)) = ? AND isPublish = 1`;
@@ -60,6 +84,9 @@ const assertAdvocateNameUnique = async (advocateName: string, excludeId?: number
   }
 };
 
+/*
+ * This function is used to define the mapAdvocate type.
+*/
 const mapAdvocate = (row: RowDataPacket) => {
   const address1 = row.address1 ?? null;
   const address =
@@ -93,6 +120,9 @@ const mapAdvocate = (row: RowDataPacket) => {
   };
 };
 
+/*
+ * This function is used to define the listFromClause type.
+*/
 const listFromClause = async () => {
   const usePlaceCity = await hasPlaceCityTable();
   const cityJoin = usePlaceCity ? cityJoinClause('a') : '';
@@ -102,6 +132,9 @@ const listFromClause = async () => {
   return { cityJoin, citySelect };
 };
 
+/*
+ * This function is used to define the contactFieldsFromBody type.
+*/
 const contactFieldsFromBody = (body: Record<string, unknown>) => {
   const address1 = emptyToNull(body.address1) ?? emptyToNull(body.address);
   return {

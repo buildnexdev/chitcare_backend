@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the db.
+ */
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,6 +21,9 @@ export const pool: Pool = mysql.createPool({
   dateStrings: true,
 });
 
+/*
+ * This function is used to define the ensureColumn type.
+*/
 async function ensureColumn(table: string, column: string, definition: string): Promise<void> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS count
@@ -27,6 +36,9 @@ async function ensureColumn(table: string, column: string, definition: string): 
   }
 }
 
+/*
+ * This function is used to define the initDatabase type.
+*/
 export async function initDatabase(): Promise<void> {
   const rootConn = await mysql.createConnection({ ...mysqlBaseOptions });
   await rootConn.query(

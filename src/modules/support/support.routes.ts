@@ -1,8 +1,9 @@
-/*
-  AUTHOR : Buildnexdev Team
-  DATE : 13/12/2026
-  DESCRIPTION : This file is used to create the Help & Support ticket routes.
-*/
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file is used to create the Help & Support ticket routes.
+ */
 import fs from 'node:fs';
 import path from 'node:path';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
@@ -60,12 +61,21 @@ const acceptImages: RequestHandler = (request: Request, response: Response, next
   });
 };
 
+/*
+ * This function is used to define the uploadedFiles type.
+*/
 const uploadedFiles = (request: Request) => ((request.files as Express.Multer.File[] | undefined) ?? []);
 
+/*
+ * This function is used to define the discardFiles type.
+*/
 const discardFiles = (files: Express.Multer.File[]) => {
   for (const file of files) fs.promises.unlink(file.path).catch(() => undefined);
 };
 
+/*
+ * This function is used to define the saveAttachments type.
+*/
 const saveAttachments = async (ticketID: number, replyID: number | null, userID: number, files: Express.Multer.File[]) => {
   for (const file of files) {
     await pool.query(
@@ -99,9 +109,19 @@ export const TICKET_CATEGORIES = [
 export const TICKET_PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'] as const;
 export const TICKET_STATUSES = ['Open', 'In Progress', 'Resolved', 'Closed'] as const;
 
+/*
+ * This function is used to define the Status type.
+*/
 type Status = (typeof TICKET_STATUSES)[number];
 
+/*
+ * This function is used to define the isStaff type.
+*/
 const isStaff = (role: string | undefined) => role === 'Admin';
+
+/*
+ * This function is used to define the me type.
+*/
 const me = (request: { user?: { userId: number } }) => {
   const id = request.user?.userId;
   if (!id) throw AppError.unauthorized('Please sign in again.');
@@ -119,6 +139,9 @@ const TICKET_SELECT = `SELECT t.ticketID, t.ticketNo, t.subject, t.category, t.p
   LEFT JOIN tblUser ru ON ru.UserId = t.raisedBy
   LEFT JOIN tblUser au ON au.UserId = t.assignedTo`;
 
+/*
+ * This function is used to define the ticketRow type.
+*/
 const ticketRow = (row: RowDataPacket) => ({
   ticketID: Number(row.ticketID),
   ticketNo: String(row.ticketNo ?? `TKT-${String(row.ticketID).padStart(6, '0')}`),
@@ -148,6 +171,9 @@ const loadTicket = async (id: number | null, userId: number, role: string | unde
   return ticket;
 };
 
+/*
+ * This function is used to define the addReply type.
+*/
 const addReply = async (
   ticketID: number,
   userID: number,

@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the suit file expense routes for the suit file expenses.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,17 +14,26 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrZero type.
+*/
 const numOrZero = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
@@ -37,6 +52,9 @@ const feeFields = [
   'beta',
 ] as const;
 
+/*
+ * This function is used to define the sumFees type.
+*/
 const sumFees = (body: Record<string, unknown>) => {
   let total = 0;
   for (const key of feeFields) {
@@ -45,6 +63,9 @@ const sumFees = (body: Record<string, unknown>) => {
   return Math.round(total * 100) / 100;
 };
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   expenseId: Number(row.expense_id),
   branchId: Number(row.branch_id),
@@ -81,6 +102,9 @@ const SELECT_SQL = `
   LEFT JOIN tblBranch b ON b.branchID = e.branch_id
 `;
 
+/*
+ * This function is used to define the nextPaymentNo type.
+*/
 async function nextPaymentNo(branchId: number, series: string) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COALESCE(MAX(payment_no), 0) + 1 AS next_no

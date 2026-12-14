@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the place bank routes for the places.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -9,6 +15,9 @@ import { emptyToNull, parseStatus } from './placeShared';
 
 const router = Router();
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   bankId: Number(row.bank_id),
   bankName: row.bank_name,
@@ -21,6 +30,9 @@ const mapRow = (row: RowDataPacket) => ({
   createdBy: row.created_by ? Number(row.created_by) : null,
 });
 
+/*
+ * This function is used to define the assertUniqueBankCode type.
+*/
 const assertUniqueBankCode = async (bankCode: string, excludeId?: number) => {
   const filters = ['bank_code = ?'];
   const params: Array<string | number> = [bankCode];

@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the issued cheque routes for the issued cheques.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -17,23 +23,35 @@ export const ISSUED_CHEQUE_STATUSES = [
   'Returned',
 ] as const;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrZero type.
+*/
 const numOrZero = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
 };
 
+/*
+ * This function is used to define the mapCheque type.
+*/
 const mapCheque = (row: RowDataPacket) => ({
   issuedChequeId: Number(row.issued_cheque_id),
   branchId: Number(row.branch_id),

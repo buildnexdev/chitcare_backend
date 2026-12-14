@@ -1,6 +1,15 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the suit file preview helper for the suite file.
+ */
 import type { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../database/db';
 
+/*
+ * This function is used to define the memberAddressSubquery type.
+*/
 export const memberAddressSubquery = (sfAlias = 'sf') => `
   (
     SELECT CONCAT_WS(', ',
@@ -22,6 +31,9 @@ export const memberAddressSubquery = (sfAlias = 'sf') => `
   )
 `;
 
+/*
+ * This function is used to define the ResolvedSuitFile type.
+*/
 export type ResolvedSuitFile = {
   suitFileId: number;
   suitFileNo: string;
@@ -34,12 +46,18 @@ export type ResolvedSuitFile = {
   chitGroupId: number | null;
 };
 
+/*
+ * This function is used to define the buildChitReference type.
+*/
 export const buildChitReference = (groupCode: unknown, chitNumber: unknown) => {
   const group = groupCode ? String(groupCode) : '';
   const chit = chitNumber ? String(chitNumber) : '';
   return group && chit ? `${group} - ${chit}` : group || chit || null;
 };
 
+/*
+ * This function is used to define the resolveSuitFileByBranchAndNo type.
+*/
 export async function resolveSuitFileByBranchAndNo(
   branchId: number,
   suitFileNo: string
@@ -72,6 +90,9 @@ export async function resolveSuitFileByBranchAndNo(
   };
 }
 
+/*
+ * This function is used to define the LatestDecreeSnapshot type.
+*/
 export type LatestDecreeSnapshot = {
   decreeDate: string | null;
   decreeAmt: number;
@@ -83,6 +104,9 @@ export type LatestDecreeSnapshot = {
   intAsOnDecree: number;
 };
 
+/*
+ * This function is used to define the fetchLatestActiveDecree type.
+*/
 export async function fetchLatestActiveDecree(
   suitFileId: number
 ): Promise<LatestDecreeSnapshot | null> {
@@ -116,6 +140,9 @@ export async function fetchLatestActiveDecree(
   }
 }
 
+/*
+ * This function is used to define the fetchLatestActiveEpDeclaration type.
+*/
 export async function fetchLatestActiveEpDeclaration(
   branchId: number,
   suitFileId: number
@@ -135,6 +162,9 @@ export async function fetchLatestActiveEpDeclaration(
   }
 }
 
+/*
+ * This function is used to define the countActiveEpFilings type.
+*/
 export async function countActiveEpFilings(suitFileId: number): Promise<number> {
   try {
     const [rows] = await pool.query<RowDataPacket[]>(
@@ -148,8 +178,14 @@ export async function countActiveEpFilings(suitFileId: number): Promise<number> 
   }
 }
 
+/*
+ * This function is used to define the JdrChecklistItem type.
+*/
 export type JdrChecklistItem = { id: number; name: string; selected: boolean };
 
+/*
+ * This function is used to define the fetchGuarantorJdrs type.
+*/
 export async function fetchGuarantorJdrs(
   memberId: number | null,
   chitGroupId: number | null

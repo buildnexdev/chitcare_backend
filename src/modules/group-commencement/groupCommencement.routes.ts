@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the group commencement routes.
+ */
 import { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +18,10 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 const router = Router();
 
 const STATUSES = ['Draft', 'Pending', 'Approved', 'Commenced'] as const;
+
+/*
+ * This function is used to define the CommencementStatus type.
+*/
 type CommencementStatus = (typeof STATUSES)[number];
 
 const uploadsRoot = path.join(process.cwd(), 'uploads', 'group-commencement');
@@ -46,17 +56,26 @@ const upload = multer({
   },
 });
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the boolToTiny type.
+*/
 const boolToTiny = (value: unknown, fallback = false) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === true || value === 1 || value === '1' || value === 'true' || value === 'on') {
@@ -66,6 +85,9 @@ const boolToTiny = (value: unknown, fallback = false) => {
   return fallback ? 1 : 0;
 };
 
+/*
+ * This function is used to define the parseStatus type.
+*/
 const parseStatus = (
   value: unknown,
   fallback: CommencementStatus = 'Draft'
@@ -75,18 +97,27 @@ const parseStatus = (
   return fallback;
 };
 
+/*
+ * This function is used to define the dateOnly type.
+*/
 const dateOnly = (value: unknown) => {
   const text = emptyToNull(value);
   if (!text) return null;
   return String(text).slice(0, 10);
 };
 
+/*
+ * This function is used to define the timeOnly type.
+*/
 const timeOnly = (value: unknown) => {
   const text = emptyToNull(value);
   if (!text) return null;
   return text.length === 5 ? `${text}:00` : text;
 };
 
+/*
+ * This function is used to define the generateCommencementCode type.
+*/
 const generateCommencementCode = async (connection: PoolConnection) => {
   const year = new Date().getFullYear();
   const [rows] = await connection.query<RowDataPacket[]>(
@@ -97,6 +128,9 @@ const generateCommencementCode = async (connection: PoolConnection) => {
   return `CGM-${year}-${String(next).padStart(4, '0')}`;
 };
 
+/*
+ * This function is used to define the writeHistory type.
+*/
 const writeHistory = async (
   connection: PoolConnection,
   commencementId: number,
@@ -123,6 +157,9 @@ const writeHistory = async (
   );
 };
 
+/*
+ * This function is used to define the mapVerification type.
+*/
 const mapVerification = (row: RowDataPacket | null | undefined) => {
   if (!row) {
     return {
@@ -150,6 +187,9 @@ const mapVerification = (row: RowDataPacket | null | undefined) => {
   };
 };
 
+/*
+ * This function is used to define the mapCommencement type.
+*/
 const mapCommencement = (row: RowDataPacket) => ({
   commencementId: Number(row.commencement_id),
   commencementCode: row.commencement_code,
@@ -237,6 +277,9 @@ const detailSelect = `
   LEFT JOIN tblUser vu ON vu.UserId = v.verified_by
 `;
 
+/*
+ * This function is used to define the assertGroupExists type.
+*/
 const assertGroupExists = async (groupId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT group_id, branch_id, group_code, group_name, number_of_members, group_status,
@@ -252,6 +295,9 @@ const assertGroupExists = async (groupId: number) => {
   return rows[0];
 };
 
+/*
+ * This function is used to define the assertUniqueGroup type.
+*/
 const assertUniqueGroup = async (groupId: number, excludeId?: number) => {
   const params: number[] = [groupId];
   let sql = `SELECT commencement_id FROM tblGroupCommencement WHERE group_id = ?`;
@@ -265,6 +311,9 @@ const assertUniqueGroup = async (groupId: number, excludeId?: number) => {
   }
 };
 
+/*
+ * This function is used to define the loadLatestApprovedPso type.
+*/
 const loadLatestApprovedPso = async (groupId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT pso_id, pso_number, pso_status, is_active, branch_id
@@ -279,6 +328,9 @@ const loadLatestApprovedPso = async (groupId: number) => {
   return rows[0] ?? null;
 };
 
+/*
+ * This function is used to define the loadActiveFdr type.
+*/
 const loadActiveFdr = async (groupId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT fdr_id, fdr_number, fdr_status, verification_status, branch_id, pso_id
@@ -292,6 +344,9 @@ const loadActiveFdr = async (groupId: number) => {
   return rows[0] ?? null;
 };
 
+/*
+ * This function is used to define the loadGroupSnapshot type.
+*/
 const loadGroupSnapshot = async (groupId: number) => {
   const group = await assertGroupExists(groupId);
   const [financialRows] = await pool.query<RowDataPacket[]>(
@@ -357,6 +412,9 @@ const loadGroupSnapshot = async (groupId: number) => {
   };
 };
 
+/*
+ * This function is used to define the validateScheduleDates type.
+*/
 const validateScheduleDates = (
   commencementDate: string | null,
   firstAuctionDate: string | null,
@@ -370,6 +428,9 @@ const validateScheduleDates = (
   }
 };
 
+/*
+ * This function is used to define the assertPsoForAction type.
+*/
 const assertPsoForAction = async (psoId: number | null, groupId: number) => {
   if (!psoId) {
     throw AppError.validation('A valid approved PSO is required.');
@@ -392,6 +453,9 @@ const assertPsoForAction = async (psoId: number | null, groupId: number) => {
   }
 };
 
+/*
+ * This function is used to define the assertFdrForAction type.
+*/
 const assertFdrForAction = async (fdrId: number | null, groupId: number) => {
   if (!fdrId) {
     throw AppError.validation('An active FDR is required.');
@@ -414,6 +478,9 @@ const assertFdrForAction = async (fdrId: number | null, groupId: number) => {
   }
 };
 
+/*
+ * This function is used to define the ensureVerificationRow type.
+*/
 const ensureVerificationRow = async (
   connection: PoolConnection,
   commencementId: number
@@ -430,6 +497,9 @@ const ensureVerificationRow = async (
   }
 };
 
+/*
+ * This function is used to define the loadVerification type.
+*/
 const loadVerification = async (commencementId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT

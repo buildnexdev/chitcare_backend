@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the general settings routes.
+ */
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -7,29 +13,44 @@ import { sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the boolToTiny type.
+*/
 const boolToTiny = (value: unknown, fallback = false) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === false || value === 0 || value === '0' || value === 'false') return 0;
   return 1;
 };
 
+/*
+ * This function is used to define the valueAsString type.
+*/
 const valueAsString = (value: unknown) => {
   if (value === undefined || value === null) return null;
   if (typeof value === 'boolean') return value ? '1' : '0';
   return String(value);
 };
 
+/*
+ * This function is used to define the mapCompany type.
+*/
 const mapCompany = (row: RowDataPacket | undefined) => ({
   companySettingId: row?.company_setting_id ? Number(row.company_setting_id) : null,
   companyName: row?.company_name ?? '',
@@ -50,6 +71,9 @@ const mapCompany = (row: RowDataPacket | undefined) => ({
   cinNumber: row?.cin_number ?? '',
 });
 
+/*
+ * This function is used to define the mapGeneral type.
+*/
 const mapGeneral = (row: RowDataPacket | undefined) => ({
   generalPreferenceId: row?.general_preference_id ? Number(row.general_preference_id) : null,
   country: row?.country ?? '',
@@ -66,6 +90,9 @@ const mapGeneral = (row: RowDataPacket | undefined) => ({
   numberFormat: row?.number_format ?? 'Indian (1,00,000)',
 });
 
+/*
+ * This function is used to define the mapApplication type.
+*/
 const mapApplication = (row: RowDataPacket | undefined) => ({
   applicationPreferenceId: row?.application_preference_id
     ? Number(row.application_preference_id)
@@ -86,6 +113,9 @@ const mapApplication = (row: RowDataPacket | undefined) => ({
       : Boolean(row.enable_confirm_before_logout),
 });
 
+/*
+ * This function is used to define the mapDefaults type.
+*/
 const mapDefaults = (row: RowDataPacket | undefined) => ({
   defaultSettingId: row?.default_setting_id ? Number(row.default_setting_id) : null,
   defaultBranchId: row?.default_branch_id ? Number(row.default_branch_id) : null,
@@ -98,6 +128,9 @@ const mapDefaults = (row: RowDataPacket | undefined) => ({
   defaultPrintFormat: row?.default_print_format ?? 'PDF',
 });
 
+/*
+ * This function is used to define the loadSettings type.
+*/
 const loadSettings = async () => {
   const [[companyRows], [generalRows], [applicationRows], [defaultRows]] = await Promise.all([
     pool.query<RowDataPacket[]>(
@@ -122,6 +155,9 @@ const loadSettings = async () => {
   };
 };
 
+/*
+ * This function is used to define the recordHistory type.
+*/
 const recordHistory = async (
   connection: Awaited<ReturnType<typeof pool.getConnection>>,
   section: string,
@@ -338,11 +374,12 @@ router.put(
       } else {
         await connection.query(
           `INSERT INTO tblCompanySettings (
-             company_name, company_short_name, company_code, company_logo, company_address,
+             company_setting_id, company_name, company_short_name, company_code, company_logo, company_address,
              country_id, state_id, district_id, city_id, pincode, phone_number, email_address,
              website, gst_number, pan_number, cin_number, created_by, updated_by
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
+            request.user?.companyId,
             nextCompany.companyName,
             nextCompany.companyShortName,
             nextCompany.companyCode,

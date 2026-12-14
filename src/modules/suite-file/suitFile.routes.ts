@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the suit file routes for the suite file.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -18,26 +24,41 @@ const CASE_STATUSES = [
   'Closed',
 ] as const;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrZero type.
+*/
 const numOrZero = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
 };
 
+/*
+ * This function is used to define the memberNameExpr type.
+*/
 const memberNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.member_name), ''), CONCAT('Member #', ${alias}.member_id))`;
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   suitFileId: Number(row.suit_file_id),
   suitFileCode: row.suit_file_code,
@@ -109,11 +130,17 @@ const detailJoins = `
   LEFT JOIN tblAdvocate a ON a.advocate_id = sf.advocate_id
 `;
 
+/*
+ * This function is used to define the generateCode type.
+*/
 const generateCode = async () => {
   const [rows] = await pool.query<RowDataPacket[]>(`SELECT COUNT(*) AS total FROM tblSuitFile`);
   return `SF${String(Number(rows[0]?.total ?? 0) + 1).padStart(3, '0')}`;
 };
 
+/*
+ * This function is used to define the loadSubscriber type.
+*/
 const loadSubscriber = async (groupMemberId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT

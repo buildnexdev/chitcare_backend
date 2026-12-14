@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the transaction type routes for the transaction types.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -34,29 +40,44 @@ const VOUCHER_TYPES = [
 
 const APPROVAL_LEVELS = ['Level 1', 'Level 2', 'Level 3', 'Multi-Level'] as const;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the boolToTiny type.
+*/
 const boolToTiny = (value: unknown, fallback = false) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === false || value === 0 || value === '0' || value === 'false') return 0;
   return 1;
 };
 
+/*
+ * This function is used to define the toIdArray type.
+*/
 const toIdArray = (value: unknown): number[] => {
   if (!Array.isArray(value)) return [];
   return value
@@ -64,6 +85,9 @@ const toIdArray = (value: unknown): number[] => {
     .filter((item) => Number.isInteger(item) && item > 0);
 };
 
+/*
+ * This function is used to define the generateTransactionTypeCode type.
+*/
 const generateTransactionTypeCode = async (connection: PoolConnection) => {
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total FROM tblTransactionType`
@@ -72,6 +96,9 @@ const generateTransactionTypeCode = async (connection: PoolConnection) => {
   return `TT${String(next).padStart(3, '0')}`;
 };
 
+/*
+ * This function is used to define the writeStatusHistory type.
+*/
 const writeStatusHistory = async (
   connection: PoolConnection,
   transactionTypeId: number,
@@ -89,9 +116,15 @@ const writeStatusHistory = async (
   );
 };
 
+/*
+ * This function is used to define the staffNameExpr type.
+*/
 const staffNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.FullName), ''), NULLIF(TRIM(CONCAT(COALESCE(${alias}.firstName, ''), ' ', COALESCE(${alias}.lastName, ''))), ''), CONCAT('User #', ${alias}.UserId))`;
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   transactionTypeId: Number(row.transaction_type_id),
   transactionTypeCode: row.transaction_type_code,
@@ -251,6 +284,9 @@ const detailJoins = `
   LEFT JOIN tblAccount ca ON ca.account_id = t.default_credit_account_id
 `;
 
+/*
+ * This function is used to define the upsertMappings type.
+*/
 const upsertMappings = async (
   connection: PoolConnection,
   transactionTypeId: number,
@@ -292,6 +328,9 @@ const upsertMappings = async (
   }
 };
 
+/*
+ * This function is used to define the validatePayload type.
+*/
 const validatePayload = (body: Record<string, unknown>, existing?: RowDataPacket) => {
   const transactionTypeName = emptyToNull(body.transactionTypeName);
   const shortName = emptyToNull(body.shortName) ?? emptyToNull(existing?.short_name);

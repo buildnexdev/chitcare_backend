@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the account budget routes for the account budgets.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -48,29 +54,44 @@ const MONTH_LABELS = [
   'December',
 ];
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the boolToTiny type.
+*/
 const boolToTiny = (value: unknown, fallback = false) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === false || value === 0 || value === '0' || value === 'false') return 0;
   return 1;
 };
 
+/*
+ * This function is used to define the generateBudgetCode type.
+*/
 const generateBudgetCode = async (connection: PoolConnection) => {
   const year = new Date().getFullYear();
   const [rows] = await connection.query<RowDataPacket[]>(
@@ -81,6 +102,9 @@ const generateBudgetCode = async (connection: PoolConnection) => {
   return `AB-${year}-${String(next).padStart(4, '0')}`;
 };
 
+/*
+ * This function is used to define the writeStatusHistory type.
+*/
 const writeStatusHistory = async (
   connection: PoolConnection,
   budgetId: number,
@@ -98,9 +122,15 @@ const writeStatusHistory = async (
   );
 };
 
+/*
+ * This function is used to define the staffNameExpr type.
+*/
 const staffNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.FullName), ''), NULLIF(TRIM(CONCAT(COALESCE(${alias}.firstName, ''), ' ', COALESCE(${alias}.lastName, ''))), ''), CONCAT('User #', ${alias}.UserId))`;
 
+/*
+ * This function is used to define the defaultPeriods type.
+*/
 const defaultPeriods = (budgetPeriod: string) => {
   if (budgetPeriod === 'Monthly') {
     return MONTH_LABELS.map((label, index) => ({
@@ -129,6 +159,9 @@ const defaultPeriods = (budgetPeriod: string) => {
   return [];
 };
 
+/*
+ * This function is used to define the parseAllocations type.
+*/
 const parseAllocations = (value: unknown) => {
   if (!Array.isArray(value)) return [];
   return value
@@ -150,8 +183,14 @@ const parseAllocations = (value: unknown) => {
     .filter((item) => item.periodKey && item.periodLabel);
 };
 
+/*
+ * This function is used to define the round2 type.
+*/
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
+/*
+ * This function is used to define the buildEqualAllocations type.
+*/
 const buildEqualAllocations = (budgetPeriod: string, annualAmount: number) => {
   const periods = defaultPeriods(budgetPeriod);
   if (periods.length === 0) return [];
@@ -169,6 +208,9 @@ const buildEqualAllocations = (budgetPeriod: string, annualAmount: number) => {
   });
 };
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => {
   const budgetAmount = Number(row.annual_budget_amount ?? 0);
   const actualUtilized = Number(row.actual_utilized ?? 0);
@@ -261,6 +303,9 @@ const detailJoins = `
   LEFT JOIN tblUser approver ON approver.UserId = b.approved_by
 `;
 
+/*
+ * This function is used to define the upsertAllocations type.
+*/
 const upsertAllocations = async (
   connection: PoolConnection,
   budgetId: number,
@@ -292,6 +337,9 @@ const upsertAllocations = async (
   }
 };
 
+/*
+ * This function is used to define the validatePayload type.
+*/
 const validatePayload = async (body: Record<string, unknown>, existing?: RowDataPacket) => {
   const branchId = intOrNull(body.branchId) ?? existing?.branch_id;
   const ledgerAccountId = intOrNull(body.ledgerAccountId) ?? existing?.ledger_account_id;

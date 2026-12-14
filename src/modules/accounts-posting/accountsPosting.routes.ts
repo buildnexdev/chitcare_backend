@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the accounts posting routes.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -20,19 +26,31 @@ const TRANSACTION_TYPES = [
   'General Payment',
 ] as const;
 
+/*
+ * This function is used to define the PostingStatus type.
+*/
 type PostingStatus = 'Active' | 'Inactive';
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the parseStatus type.
+*/
 const parseStatus = (value: unknown, fallback: PostingStatus = 'Active'): PostingStatus => {
   const normalized = String(value ?? '')
     .trim()
@@ -42,6 +60,9 @@ const parseStatus = (value: unknown, fallback: PostingStatus = 'Active'): Postin
   return fallback;
 };
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   postingId: Number(row.posting_id),
   postingName: row.posting_name,

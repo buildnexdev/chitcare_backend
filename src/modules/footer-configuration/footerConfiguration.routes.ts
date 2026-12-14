@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the footer configuration routes.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -16,13 +22,22 @@ const DOCUMENT_TYPES = [
   'Reports',
 ] as const;
 
+/*
+ * This function is used to define the FooterStatus type.
+*/
 type FooterStatus = 'Active' | 'Inactive';
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the parseStatus type.
+*/
 const parseStatus = (value: unknown, fallback: FooterStatus = 'Active'): FooterStatus => {
   const normalized = String(value ?? '')
     .trim()
@@ -32,6 +47,9 @@ const parseStatus = (value: unknown, fallback: FooterStatus = 'Active'): FooterS
   return fallback;
 };
 
+/*
+ * This function is used to define the parseDocumentTypes type.
+*/
 const parseDocumentTypes = (value: unknown): string[] => {
   if (Array.isArray(value)) {
     return value
@@ -52,6 +70,9 @@ const parseDocumentTypes = (value: unknown): string[] => {
   return [];
 };
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => {
   let documentTypes: string[] = [];
   try {

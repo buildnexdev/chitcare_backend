@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the report footer routes for the report footers.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,11 +14,17 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the columnValues type.
+*/
 const columnValues = (body: Record<string, unknown>) =>
   [
     emptyToNull(body.column1),
@@ -23,6 +35,9 @@ const columnValues = (body: Record<string, unknown>) =>
     emptyToNull(body.column6),
   ] as Array<string | null>;
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   footerId: Number(row.footer_id),
   column1: row.column1 ?? '',
@@ -36,6 +51,9 @@ const mapRow = (row: RowDataPacket) => ({
   updatedAt: row.updated_at ?? null,
 });
 
+/*
+ * This function is used to define the duplicateExists type.
+*/
 const duplicateExists = async (
   columns: Array<string | null>,
   excludeFooterId?: number

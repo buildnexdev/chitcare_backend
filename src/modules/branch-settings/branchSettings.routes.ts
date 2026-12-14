@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the branch settings routes.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,25 +14,40 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the SettingsStatus type.
+*/
 type SettingsStatus = 'Active' | 'Inactive';
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the boolToTiny type.
+*/
 const boolToTiny = (value: unknown, fallback = false) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === false || value === 0 || value === '0' || value === 'false') return 0;
   return 1;
 };
 
+/*
+ * This function is used to define the parseStatus type.
+*/
 const parseStatus = (value: unknown, fallback: SettingsStatus = 'Active'): SettingsStatus => {
   const normalized = String(value ?? '')
     .trim()
@@ -36,6 +57,9 @@ const parseStatus = (value: unknown, fallback: SettingsStatus = 'Active'): Setti
   return fallback;
 };
 
+/*
+ * This function is used to define the mapSettings type.
+*/
 const mapSettings = (row: RowDataPacket) => ({
   settingId: row.setting_id ? Number(row.setting_id) : null,
   branchId: Number(row.branch_id),

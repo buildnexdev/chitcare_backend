@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the chit pledge routes for the chit pledges.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,26 +14,41 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the memberNameExpr type.
+*/
 const memberNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.member_name), ''), CONCAT('Member #', ${alias}.member_id))`;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the decimalOrNull type.
+*/
 const decimalOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the PledgeLineInput type.
+*/
 type PledgeLineInput = {
   pledgeDate: string | null;
   holderName: string;
@@ -39,6 +60,9 @@ type PledgeLineInput = {
   sortOrder: number;
 };
 
+/*
+ * This function is used to define the normalizeLines type.
+*/
 const normalizeLines = (value: unknown): PledgeLineInput[] => {
   if (!Array.isArray(value)) return [];
   return value
@@ -60,6 +84,9 @@ const normalizeLines = (value: unknown): PledgeLineInput[] => {
     .filter((row): row is PledgeLineInput => row !== null);
 };
 
+/*
+ * This function is used to define the mapLineRow type.
+*/
 const mapLineRow = (row: RowDataPacket) => ({
   id: Number(row.id),
   pledgeId: Number(row.pledge_id),
@@ -75,6 +102,9 @@ const mapLineRow = (row: RowDataPacket) => ({
   sortOrder: Number(row.sort_order ?? 0),
 });
 
+/*
+ * This function is used to define the loadLines type.
+*/
 const loadLines = async (connection: PoolConnection | typeof pool, pledgeId: number) => {
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT l.*, g.group_code AS holder_group_code, g.group_name AS holder_group_name
@@ -87,6 +117,9 @@ const loadLines = async (connection: PoolConnection | typeof pool, pledgeId: num
   return rows.map(mapLineRow);
 };
 
+/*
+ * This function is used to define the mapPledgeRow type.
+*/
 const mapPledgeRow = (row: RowDataPacket, lines: ReturnType<typeof mapLineRow>[]) => ({
   pledgeId: Number(row.pledge_id),
   branchId: Number(row.branch_id),
@@ -112,6 +145,9 @@ const HEADER_SELECT = `
   LEFT JOIN tblChitGroup g ON g.group_id = p.group_id
 `;
 
+/*
+ * This function is used to define the buildSubscriberPreview type.
+*/
 async function buildSubscriberPreview(branchId: number, groupId: number, ticketNumber: string) {
   const [memberRows] = await pool.query<RowDataPacket[]>(
     `SELECT gm.ticket_number, ${memberNameExpr('m')} AS subscriber_name,
@@ -143,6 +179,9 @@ async function buildSubscriberPreview(branchId: number, groupId: number, ticketN
   };
 }
 
+/*
+ * This function is used to define the buildHolderPreview type.
+*/
 async function buildHolderPreview(groupId: number | null, groupCode: string | null, ticketNumber: string) {
   let resolvedGroupId = groupId;
   if (!resolvedGroupId && groupCode) {
@@ -178,6 +217,9 @@ async function buildHolderPreview(groupId: number | null, groupCode: string | nu
   };
 }
 
+/*
+ * This function is used to define the replaceLines type.
+*/
 const replaceLines = async (
   connection: PoolConnection,
   pledgeId: number,

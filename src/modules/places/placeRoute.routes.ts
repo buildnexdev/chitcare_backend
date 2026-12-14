@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the place route routes for the places.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -21,6 +27,9 @@ import {
 
 const router = Router();
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   routeId: Number(row.route_id),
   routeCode: row.route_code,
@@ -72,6 +81,9 @@ const listFrom = `
 
 router.use(requireAuthentication);
 
+/*
+ * This function is used to define the validateHierarchy type.
+*/
 const validateHierarchy = async (
   countryId: number,
   stateId: number,
@@ -84,6 +96,9 @@ const validateHierarchy = async (
   await ensureCity(cityId, districtId, stateId, countryId);
 };
 
+/*
+ * This function is used to define the resolveGeoIds type.
+*/
 const resolveGeoIds = async (body: Record<string, unknown>, existing?: RowDataPacket) => {
   let countryId = intOrNull(body.countryId) ?? (existing ? Number(existing.country_id) : null);
   let stateId = intOrNull(body.stateId) ?? (existing ? Number(existing.state_id) : null);
@@ -102,6 +117,9 @@ const resolveGeoIds = async (body: Record<string, unknown>, existing?: RowDataPa
   return { countryId, stateId, districtId, cityId };
 };
 
+/*
+ * This function is used to define the assertRouteNameUnique type.
+*/
 const assertRouteNameUnique = async (
   routeName: string,
   branchId: number | null,

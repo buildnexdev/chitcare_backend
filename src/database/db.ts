@@ -1,7 +1,9 @@
-/* AUHOR : Buildnexdev Team
-DATE : 07/12/2026
-DESCRIPTION : This file is used to initialize the database and create the tables.
-*/
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file is used to initialize the database and create the tables.
+ */
 // import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,9 +14,11 @@ import { encryptField, lastDigits } from '../shared/fieldEncryption';
 import { mysqlBaseOptions, mysqlDatabase as database } from './mysqlConfig';
 import { createHrTables } from './hrSchema';
 import { createSupportTables } from './supportSchema';
+import { createScopedPool } from '../shared/accessScope/scopedPool';
+import { ensureAccessScopeSchema } from '../shared/accessScope/scopeSchema';
 
 /* Create a pool of connections to the database */
-export const pool: Pool = mysql.createPool({
+const rawPool: Pool = mysql.createPool({
   ...mysqlBaseOptions,
   database,
   waitForConnections: true,
@@ -25,6 +29,9 @@ export const pool: Pool = mysql.createPool({
   enableKeepAlive: true,
   keepAliveInitialDelay: 10_000,
 });
+
+/* Shared pool: queries issued while a request scope is active are company/branch scoped (see shared/accessScope). */
+export const pool: Pool = createScopedPool(rawPool);
 
 /* Ensure a column exists in a table */
 async function ensureColumn(table: string, column: string, definition: string): Promise<void> {
@@ -5934,6 +5941,7 @@ export async function initDatabase(): Promise<void> {
   await createHrTables(pool);
   await createSupportTables(pool);
   await ensureStandardColumns();
+  await ensureAccessScopeSchema(rawPool, database);
 }
 
 export const dbInitPromise = initDatabase();

@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the member receipt routes for the member receipts.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -30,6 +36,9 @@ const ADVANCE_MODES = ['Cash', 'DD/Cheque', 'RTGS/NEFT'] as const;
 const DAILY_ADJ_MODES = ['Daily Adjustment', 'Cash', 'DD/Cheque'] as const;
 const SELF_CHIT_MODES = ['Cash', 'DD/Cheque', 'RTGS/NEFT'] as const;
 
+/*
+ * This function is used to define the ReceiptType type.
+*/
 type ReceiptType = 'Member' | 'Daily' | 'DailyAdj' | 'SelfChit' | 'Weekly' | 'Advance';
 
 const ADJUSTED_FROM_MODES = new Set([
@@ -47,31 +56,49 @@ const ADJUSTED_TO_MODES = new Set(['Daily Adjustment', 'Weekly Receipt']);
 
 const CHEQUE_MODES = new Set(['DD/Cheque', 'RTGS/NEFT']);
 
+/*
+ * This function is used to define the memberNameExpr type.
+*/
 const memberNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.member_name), ''), CONCAT('Member #', ${alias}.member_id))`;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrZero type.
+*/
 const numOrZero = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
 };
 
+/*
+ * This function is used to define the bool01 type.
+*/
 const bool01 = (value: unknown) => {
   if (value === true || value === 1 || value === '1' || value === 'true') return 1;
   return 0;
 };
 
+/*
+ * This function is used to define the normalizeReceiptType type.
+*/
 const normalizeReceiptType = (value: unknown): ReceiptType => {
   const raw = String(value ?? 'Member').trim().toLowerCase();
   if (raw === 'dailyadj' || raw === 'daily_adj' || raw === 'daily-adj' || raw === 'daily adj') {
@@ -91,6 +118,9 @@ const normalizeReceiptType = (value: unknown): ReceiptType => {
   return 'Member';
 };
 
+/*
+ * This function is used to define the mapReceipt type.
+*/
 const mapReceipt = (row: RowDataPacket) => ({
   receiptId: Number(row.receipt_id),
   receiptNumber: row.receipt_number ?? '',
@@ -165,6 +195,9 @@ const RECEIPT_SELECT = `
   LEFT JOIN tblChitGroup g ON g.group_id = r.group_id
 `;
 
+/*
+ * This function is used to define the buildFinancePreview type.
+*/
 async function buildFinancePreview(groupMemberId: number) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT
@@ -253,6 +286,9 @@ async function buildFinancePreview(groupMemberId: number) {
   };
 }
 
+/*
+ * This function is used to define the resolveGroupMemberContext type.
+*/
 async function resolveGroupMemberContext(body: Record<string, unknown>) {
   const groupMemberId = intOrNull(body.groupMemberId);
   if (groupMemberId) {
@@ -277,6 +313,9 @@ async function resolveGroupMemberContext(body: Record<string, unknown>) {
   return null;
 }
 
+/*
+ * This function is used to define the composeReceiptNumber type.
+*/
 function composeReceiptNumber(series: string | null, receiptNo: string | null, fallbackPrefix: string) {
   if (series && receiptNo) return `${series}/${receiptNo}`;
   if (receiptNo) return String(receiptNo);
@@ -284,6 +323,9 @@ function composeReceiptNumber(series: string | null, receiptNo: string | null, f
   return `${fallbackPrefix}-${Date.now().toString().slice(-8)}`;
 }
 
+/*
+ * This function is used to define the modesForType type.
+*/
 function modesForType(receiptType: ReceiptType) {
   if (receiptType === 'Daily') return DAILY_MODES as readonly string[];
   if (receiptType === 'Weekly') return WEEKLY_MODES as readonly string[];
@@ -293,6 +335,9 @@ function modesForType(receiptType: ReceiptType) {
   return MEMBER_MODES as readonly string[];
 }
 
+/*
+ * This function is used to define the receiptPrefix type.
+*/
 function receiptPrefix(receiptType: ReceiptType) {
   if (receiptType === 'Daily') return 'DR';
   if (receiptType === 'Weekly') return 'WR';
@@ -302,6 +347,9 @@ function receiptPrefix(receiptType: ReceiptType) {
   return 'MR';
 }
 
+/*
+ * This function is used to define the mapSelfChitLine type.
+*/
 function mapSelfChitLine(row: RowDataPacket) {
   return {
     lineId: Number(row.line_id),
@@ -318,6 +366,9 @@ function mapSelfChitLine(row: RowDataPacket) {
   };
 }
 
+/*
+ * This function is used to define the loadSelfChitLines type.
+*/
 async function loadSelfChitLines(receiptId: number) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT * FROM tblReceiptSelfChitLine WHERE receipt_id = ? ORDER BY line_id ASC`,
@@ -326,6 +377,9 @@ async function loadSelfChitLines(receiptId: number) {
   return rows.map(mapSelfChitLine);
 }
 
+/*
+ * This function is used to define the replaceSelfChitLines type.
+*/
 async function replaceSelfChitLines(receiptId: number, lines: unknown) {
   await pool.query(`DELETE FROM tblReceiptSelfChitLine WHERE receipt_id = ?`, [receiptId]);
   if (!Array.isArray(lines) || lines.length === 0) return;
@@ -353,6 +407,9 @@ async function replaceSelfChitLines(receiptId: number, lines: unknown) {
   }
 }
 
+/*
+ * This function is used to define the validatePayload type.
+*/
 function validatePayload(body: Record<string, unknown>, receiptType: ReceiptType) {
   const branchId = intOrNull(body.branchId);
   const mode = emptyToNull(body.mode) ?? emptyToNull(body.paymentMode);

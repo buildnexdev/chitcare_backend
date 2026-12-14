@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the district routes for the places.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -17,6 +23,9 @@ import {
 
 const router = Router();
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   districtId: Number(row.district_id),
   districtCode: row.district_code,
@@ -122,6 +131,9 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the validateHierarchy type.
+*/
 const validateHierarchy = async (countryId: number, stateId: number) => {
   await ensureCountry(countryId);
   await ensureState(stateId, countryId);

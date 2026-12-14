@@ -1,1 +1,7 @@
-﻿export { default } from './member.routes';
+﻿/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the members.
+ */
+export { default } from './member.routes';

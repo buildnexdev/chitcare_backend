@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the bid offer letter routes for the bid offer letters.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,26 +14,41 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the memberNameExpr type.
+*/
 const memberNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.member_name), ''), CONCAT('Member #', ${alias}.member_id))`;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrZero type.
+*/
 const numOrZero = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
 };
 
+/*
+ * This function is used to define the mapBidOffer type.
+*/
 const mapBidOffer = (row: RowDataPacket) => ({
   bidOfferId: Number(row.bid_offer_id),
   branchId: Number(row.branch_id),
@@ -60,6 +81,9 @@ const BID_OFFER_SELECT = `
   LEFT JOIN tblChitGroup g ON g.group_id = b.group_id
 `;
 
+/*
+ * This function is used to define the buildMemberPreview type.
+*/
 async function buildMemberPreview(branchId: number, groupId: number, ticketNumber: string) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT

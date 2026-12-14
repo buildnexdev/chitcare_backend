@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the role routes for the roles.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,11 +14,17 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the displayName type.
+*/
 const displayName = (
   fullName: unknown,
   firstName: unknown,
@@ -22,6 +34,9 @@ const displayName = (
   `${String(firstName || '').trim()} ${String(lastName || '').trim()}`.trim() ||
   '';
 
+/*
+ * This function is used to define the mapRole type.
+*/
 const mapRole = (row: RowDataPacket) => ({
   roleID: Number(row.roleID),
   roleCode: row.roleCode,

@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the pos routes.
+ */
 import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
@@ -13,17 +19,26 @@ const router = Router();
 const uploadsRoot = path.join(process.cwd(), 'uploads', 'pos');
 fs.mkdirSync(uploadsRoot, { recursive: true });
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the isStaffAgent type.
+*/
 const isStaffAgent = (remarks: unknown) => {
   const raw = remarks ? String(remarks) : '';
   if (!raw) return false;

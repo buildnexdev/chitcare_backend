@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the staff tr book issue routes for the staff tr books.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,20 +14,32 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the staffNameExpr type.
+*/
 const staffNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.FullName), ''), NULLIF(TRIM(CONCAT(COALESCE(${alias}.firstName, ''), ' ', COALESCE(${alias}.lastName, ''))), ''), CONCAT('User #', ${alias}.UserId))`;
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   issueId: Number(row.issue_id),
   entryId: Number(row.entry_id),
@@ -51,6 +69,9 @@ const detailJoins = `
   LEFT JOIN tblUser u ON u.UserId = i.allotted_to_user_id
 `;
 
+/*
+ * This function is used to define the parsePayload type.
+*/
 const parsePayload = (body: Record<string, unknown>) => {
   const entryId = intOrNull(body.entryId);
   const bookSeries = emptyToNull(body.bookSeries);
@@ -73,6 +94,9 @@ const parsePayload = (body: Record<string, unknown>) => {
   return { entryId, bookSeries, bookNo, allottedDate, allottedToUserId, status };
 };
 
+/*
+ * This function is used to define the resolveEntry type.
+*/
 const resolveEntry = async (
   entryId: number | null,
   bookSeries: string,

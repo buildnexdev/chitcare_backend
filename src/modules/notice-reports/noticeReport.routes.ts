@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the notice report routes for the notice reports.
+ */
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,18 +14,27 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? n : null;
 };
 
+/*
+ * This function is used to define the strOrNull type.
+*/
 const strOrNull = (value: unknown) => {
   if (value === undefined || value === null) return null;
   const text = String(value).trim();
   return text ? text : null;
 };
 
+/*
+ * This function is used to define the dateOrNull type.
+*/
 const dateOrNull = (value: unknown) => {
   const text = strOrNull(value);
   if (!text) return null;
@@ -29,18 +44,34 @@ const dateOrNull = (value: unknown) => {
   return null;
 };
 
+/*
+ * This function is used to define the num type.
+*/
 const num = (value: unknown) => Number(value ?? 0);
+
+/*
+ * This function is used to define the isoDate type.
+*/
 const isoDate = (value: unknown) => (value ? String(value).slice(0, 10) : null);
 
+/*
+ * This function is used to define the formatDisplayDate type.
+*/
 const formatDisplayDate = (value: string | null) =>
   value ? value.split('-').reverse().join('/') : '';
 
+/*
+ * This function is used to define the money type.
+*/
 const money = (value: number) =>
   Number(value || 0).toLocaleString('en-IN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
 
+/*
+ * This function is used to define the monthYearLabel type.
+*/
 const monthYearLabel = (value: string | null) => {
   if (!value) return '';
   const d = new Date(value);
@@ -107,6 +138,9 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the loadCompany type.
+*/
 const loadCompany = async () => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT company_name, company_address, phone_number, email_address
@@ -125,6 +159,9 @@ const loadCompany = async () => {
   };
 };
 
+/*
+ * This function is used to define the mailingHeader type.
+*/
 const mailingHeader = (noticeType: string) => {
   const lower = noticeType.toLowerCase();
   if (lower.includes('certificate')) return 'UNDER CERTIFICATE OF POSTING';
@@ -133,6 +170,9 @@ const mailingHeader = (noticeType: string) => {
   return noticeType.toUpperCase();
 };
 
+/*
+ * This function is used to define the shortMonth type.
+*/
 const shortMonth = (year: number, month: number) => {
   const names = [
     'JAN',
@@ -151,6 +191,9 @@ const shortMonth = (year: number, month: number) => {
   return `${names[month - 1]} ${year}`;
 };
 
+/*
+ * This function is used to define the runningInstForDate type.
+*/
 const runningInstForDate = (commencement: string | null, asOnDate: string, duration: number) => {
   if (!commencement) return 1;
   const start = new Date(commencement);
@@ -160,6 +203,9 @@ const runningInstForDate = (commencement: string | null, asOnDate: string, durat
   return Math.max(1, Math.min(duration || months, months));
 };
 
+/*
+ * This function is used to define the loadNoticeMembers type.
+*/
 const loadNoticeMembers = async (args: {
   branchId: number;
   groupId: number;
@@ -254,6 +300,9 @@ const loadNoticeMembers = async (args: {
   return rows;
 };
 
+/*
+ * This function is used to define the loadDividends type.
+*/
 const loadDividends = async (groupId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT installment_no, dividend
@@ -267,6 +316,9 @@ const loadDividends = async (groupId: number) => {
   return map;
 };
 
+/*
+ * This function is used to define the buildDueLines type.
+*/
 const buildDueLines = (args: {
   paidUpTo: number;
   running: number;
@@ -300,6 +352,9 @@ const buildDueLines = (args: {
   return lines;
 };
 
+/*
+ * This function is used to define the formatDueTable type.
+*/
 const formatDueTable = (lines: Array<{ installment: number; month: string; subscription: number; dividend: number; netDue: number }>) => {
   if (!lines.length) return 'Installment  month      subscription  dividend  Net Due\n(none)';
   const header = 'Installment  month      subscription  dividend  Net Due';
@@ -861,6 +916,9 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the dueNoticeHandler type.
+*/
 const dueNoticeHandler = (kind: 'ucpl' | 'prl' | 'prlg' | 'final-reminder') =>
   asyncHandler(async (request, response) => {
     const branchId = intOrNull(request.query.branchId);
@@ -1347,6 +1405,9 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the specimenHandler type.
+*/
 const specimenHandler = (kind: 'a' | 'b') =>
   asyncHandler(async (request, response) => {
     const branchId = intOrNull(request.query.branchId);

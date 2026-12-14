@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the api response for the shared.
+ */
 import type { Response } from 'express';
 import {
   ApiStatus,
@@ -6,6 +12,9 @@ import {
   type ApiStatusCode,
 } from './apiStatus';
 
+/*
+ * This function is used to define the ApiEnvelope type.
+*/
 export type ApiEnvelope<T = unknown> = {
   status: ApiStatusCode;
   message: string;

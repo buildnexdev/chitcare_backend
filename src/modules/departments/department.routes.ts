@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the department routes for the departments.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,19 +14,31 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the DepartmentStatus type.
+*/
 type DepartmentStatus = 'Active' | 'Inactive';
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the parseStatus type.
+*/
 const parseStatus = (value: unknown, fallback: DepartmentStatus = 'Active'): DepartmentStatus => {
   const normalized = String(value ?? '')
     .trim()
@@ -30,6 +48,9 @@ const parseStatus = (value: unknown, fallback: DepartmentStatus = 'Active'): Dep
   return fallback;
 };
 
+/*
+ * This function is used to define the mapDepartment type.
+*/
 const mapDepartment = (row: RowDataPacket) => ({
   departmentId: Number(row.department_id),
   departmentCode: row.department_code,
@@ -52,6 +73,9 @@ const mapDepartment = (row: RowDataPacket) => ({
   createdBy: row.created_by ? Number(row.created_by) : null,
 });
 
+/*
+ * This function is used to define the assertNameAvailable type.
+*/
 async function assertNameAvailable(name: string, branchId: number, excludeId?: number) {
   const params: Array<string | number> = [name, branchId];
   let sql = `SELECT department_id FROM tblDepartment WHERE LOWER(department_name) = LOWER(?) AND branch_id = ?`;

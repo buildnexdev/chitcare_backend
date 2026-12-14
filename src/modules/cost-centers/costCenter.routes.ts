@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the cost center routes for the cost centers.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -22,29 +28,44 @@ const COST_CENTER_NATURES = ['Revenue', 'Expense', 'Both'] as const;
 const BUDGET_PERIODS = ['Monthly', 'Quarterly', 'Yearly'] as const;
 const COMPANIES = ['Chit Care'] as const;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the boolToTiny type.
+*/
 const boolToTiny = (value: unknown, fallback = false) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === false || value === 0 || value === '0' || value === 'false') return 0;
   return 1;
 };
 
+/*
+ * This function is used to define the generateCostCenterCode type.
+*/
 const generateCostCenterCode = async (connection: PoolConnection) => {
   const year = new Date().getFullYear();
   const [rows] = await connection.query<RowDataPacket[]>(
@@ -55,6 +76,9 @@ const generateCostCenterCode = async (connection: PoolConnection) => {
   return `CC-${year}-${String(next).padStart(4, '0')}`;
 };
 
+/*
+ * This function is used to define the writeStatusHistory type.
+*/
 const writeStatusHistory = async (
   connection: PoolConnection,
   costCenterId: number,
@@ -72,9 +96,15 @@ const writeStatusHistory = async (
   );
 };
 
+/*
+ * This function is used to define the staffNameExpr type.
+*/
 const staffNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.FullName), ''), NULLIF(TRIM(CONCAT(COALESCE(${alias}.firstName, ''), ' ', COALESCE(${alias}.lastName, ''))), ''), CONCAT('User #', ${alias}.UserId))`;
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => {
   const budgetAmount =
     row.budget_amount === null || row.budget_amount === undefined
@@ -169,6 +199,9 @@ const detailJoins = `
   LEFT JOIN tblCostCategory cc ON cc.category_id = c.cost_category_id
 `;
 
+/*
+ * This function is used to define the validatePayload type.
+*/
 const validatePayload = async (body: Record<string, unknown>, existing?: RowDataPacket) => {
   const costCenterName = emptyToNull(body.costCenterName);
   const costCenterType =

@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the standard narration routes for the standard narrations.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -120,23 +126,35 @@ const VOUCHER_PLACEHOLDERS: Record<(typeof VOUCHER_TYPES)[number], string[]> = {
   ],
 };
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the boolToTiny type.
+*/
 const boolToTiny = (value: unknown, fallback = false) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === false || value === 0 || value === '0' || value === 'false') return 0;
   return 1;
 };
 
+/*
+ * This function is used to define the toStringArray type.
+*/
 const toStringArray = (value: unknown): string[] => {
   if (!Array.isArray(value)) return [];
   return value
@@ -144,6 +162,9 @@ const toStringArray = (value: unknown): string[] => {
     .filter((item) => item.length > 0);
 };
 
+/*
+ * This function is used to define the toIdArray type.
+*/
 const toIdArray = (value: unknown): number[] => {
   if (!Array.isArray(value)) return [];
   return value
@@ -151,6 +172,9 @@ const toIdArray = (value: unknown): number[] => {
     .filter((item) => Number.isInteger(item) && item > 0);
 };
 
+/*
+ * This function is used to define the generateNarrationCode type.
+*/
 const generateNarrationCode = async (connection: PoolConnection) => {
   const year = new Date().getFullYear();
   const [rows] = await connection.query<RowDataPacket[]>(
@@ -161,6 +185,9 @@ const generateNarrationCode = async (connection: PoolConnection) => {
   return `NAR-${year}-${String(next).padStart(4, '0')}`;
 };
 
+/*
+ * This function is used to define the writeStatusHistory type.
+*/
 const writeStatusHistory = async (
   connection: PoolConnection,
   narrationId: number,
@@ -178,6 +205,9 @@ const writeStatusHistory = async (
   );
 };
 
+/*
+ * This function is used to define the allowedPlaceholdersForVouchers type.
+*/
 const allowedPlaceholdersForVouchers = (voucherTypes: string[]) => {
   const keys = new Set<string>();
   for (const voucher of voucherTypes) {
@@ -187,11 +217,17 @@ const allowedPlaceholdersForVouchers = (voucherTypes: string[]) => {
   return PLACEHOLDER_CATALOG.filter((item) => keys.has(item.key));
 };
 
+/*
+ * This function is used to define the extractPlaceholders type.
+*/
 const extractPlaceholders = (template: string) => {
   const matches = template.match(/\{[a-z0-9_]+\}/gi) ?? [];
   return [...new Set(matches.map((item) => item.toLowerCase()))];
 };
 
+/*
+ * This function is used to define the validateTemplatePlaceholders type.
+*/
 const validateTemplatePlaceholders = (template: string, voucherTypes: string[]) => {
   const allowed = new Set(
     allowedPlaceholdersForVouchers(voucherTypes).map((item) => item.key.toLowerCase())
@@ -205,6 +241,9 @@ const validateTemplatePlaceholders = (template: string, voucherTypes: string[]) 
   }
 };
 
+/*
+ * This function is used to define the normalizeNarrationInput type.
+*/
 const normalizeNarrationInput = (body: Record<string, unknown>) => {
   const narrationTemplate =
     emptyToNull(body.narrationTemplate) ?? emptyToNull(body.narration) ?? null;
@@ -226,6 +265,9 @@ const normalizeNarrationInput = (body: Record<string, unknown>) => {
   };
 };
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   narrationId: Number(row.narration_id),
   narrationCode: row.narration_code,
@@ -287,6 +329,9 @@ const detailSelect = `
   ) AS branch_names
 `;
 
+/*
+ * This function is used to define the upsertMappings type.
+*/
 const upsertMappings = async (
   connection: PoolConnection,
   narrationId: number,
@@ -317,6 +362,9 @@ const upsertMappings = async (
   }
 };
 
+/*
+ * This function is used to define the clearConflictingDefaults type.
+*/
 const clearConflictingDefaults = async (
   connection: PoolConnection,
   narrationId: number,

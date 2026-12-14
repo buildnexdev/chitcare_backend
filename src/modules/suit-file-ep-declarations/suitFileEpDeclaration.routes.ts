@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the suit file ep declaration routes for the suit file ep declarations.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -13,27 +19,42 @@ import {
 
 const router = Router();
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrZero type.
+*/
 const numOrZero = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
 };
 
+/*
+ * This function is used to define the round2 type.
+*/
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 const epAwardFeeKeys = ['courtFee', 'advocateFee', 'typingCharges', 'stampsMisc'] as const;
 
+/*
+ * This function is used to define the sumEpAwardFees type.
+*/
 const sumEpAwardFees = (body: Record<string, unknown>) => {
   let total = 0;
   for (const key of epAwardFeeKeys) {
@@ -42,6 +63,9 @@ const sumEpAwardFees = (body: Record<string, unknown>) => {
   return round2(total);
 };
 
+/*
+ * This function is used to define the computeEpAmounts type.
+*/
 const computeEpAmounts = (body: Record<string, unknown>) => {
   const decreeAmt = numOrZero(body.decreeAmt);
   const decreeCost = numOrZero(body.decreeCost);
@@ -60,6 +84,9 @@ const computeEpAmounts = (body: Record<string, unknown>) => {
   return { totalAmt, balance, epCost, totalEpClaim };
 };
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   epId: Number(row.ep_id),
   branchId: Number(row.branch_id),
@@ -103,6 +130,9 @@ const SELECT_SQL = `
   LEFT JOIN tblBranch b ON b.branchID = e.branch_id
 `;
 
+/*
+ * This function is used to define the nextEpNo type.
+*/
 async function nextEpNo(branchId: number) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COALESCE(MAX(CAST(ep_no AS UNSIGNED)), 0) + 1 AS next_no

@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the pos report.
+ */
 export const POS_UPLOAD_LOG_REPORT = {
   title: 'POS Upload Log',
   columns: [

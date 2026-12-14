@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the employee routes.
+ */
 import { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,11 +30,17 @@ const upload = multer({
   limits: { fileSize: 8 * 1024 * 1024 },
 });
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return value;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
@@ -47,6 +59,9 @@ const parseJsonField = <T>(value: unknown, fallback: T): T => {
   return fallback;
 };
 
+/*
+ * This function is used to define the maskAadhaar type.
+*/
 const maskAadhaar = (value: string | null | undefined) => {
   if (!value) return null;
   const digits = value.replace(/\D/g, '');
@@ -54,12 +69,18 @@ const maskAadhaar = (value: string | null | undefined) => {
   return `XXXX-XXXX-${digits.slice(-4)}`;
 };
 
+/*
+ * This function is used to define the maskPan type.
+*/
 const maskPan = (value: string | null | undefined) => {
   if (!value) return null;
   if (value.length < 4) return '****';
   return `${value.slice(0, 2)}******${value.slice(-2)}`;
 };
 
+/*
+ * This function is used to define the nextEmployeeCode type.
+*/
 async function nextEmployeeCode(): Promise<string> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total FROM tblUser WHERE Role <> 'Admin' OR Role IS NULL`
@@ -68,6 +89,9 @@ async function nextEmployeeCode(): Promise<string> {
   return `EMP${String(next).padStart(4, '0')}`;
 }
 
+/*
+ * This function is used to define the loadEmployee type.
+*/
 async function loadEmployee(userID: number) {
   const [users] = await pool.query<RowDataPacket[]>(
     `SELECT * FROM tblUser WHERE UserId = ? LIMIT 1`,

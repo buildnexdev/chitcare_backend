@@ -1,11 +1,16 @@
-/* AUHOR : Buildnexdev Team
-DATE : 13/12/2026
-DESCRIPTION : This file is used to create the common functions for the HR modules.
-*/
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file is used to create the common functions for the HR modules.
+ */
 import { AppError } from '../../shared/AppError';
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+/*
+ * This function is used to define the str type.
+*/
 export const str = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 
 /* Convert the value to an integer or null */

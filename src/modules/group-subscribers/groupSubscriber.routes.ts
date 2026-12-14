@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the group subscriber routes for the group subscribers.
+ */
 import { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,8 +21,19 @@ const MEMBER_STATUSES = ['Pending', 'Active', 'Withdrawn'] as const;
 const APPROVAL_STATUSES = ['Pending', 'Approved', 'Rejected'] as const;
 const KYC_STATUSES = ['Pending', 'Verified'] as const;
 
+/*
+ * This function is used to define the MemberStatus type.
+*/
 type MemberStatus = (typeof MEMBER_STATUSES)[number];
+
+/*
+ * This function is used to define the ApprovalStatus type.
+*/
 type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
+
+/*
+ * This function is used to define the KycStatus type.
+*/
 type KycStatus = (typeof KYC_STATUSES)[number];
 
 const uploadsRoot = path.join(process.cwd(), 'uploads', 'group-subscribers');
@@ -51,35 +68,53 @@ const upload = multer({
   },
 });
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the dateOrNull type.
+*/
 const dateOrNull = (value: unknown) => {
   const text = emptyToNull(value);
   if (!text) return null;
   return String(text).slice(0, 10);
 };
 
+/*
+ * This function is used to define the parseMemberStatus type.
+*/
 const parseMemberStatus = (value: unknown, fallback: MemberStatus = 'Pending'): MemberStatus => {
   const text = String(value ?? '').trim();
   if ((MEMBER_STATUSES as readonly string[]).includes(text)) return text as MemberStatus;
   return fallback;
 };
 
+/*
+ * This function is used to define the parseApprovalStatus type.
+*/
 const parseApprovalStatus = (
   value: unknown,
   fallback: ApprovalStatus = 'Pending'
@@ -89,12 +124,18 @@ const parseApprovalStatus = (
   return fallback;
 };
 
+/*
+ * This function is used to define the parseKycStatus type.
+*/
 const parseKycStatus = (value: unknown, fallback: KycStatus = 'Pending'): KycStatus => {
   const text = String(value ?? '').trim();
   if ((KYC_STATUSES as readonly string[]).includes(text)) return text as KycStatus;
   return fallback;
 };
 
+/*
+ * This function is used to define the userDisplayName type.
+*/
 const userDisplayName = (prefix: string, row: RowDataPacket) => {
   const first = row[`${prefix}_first`];
   const last = row[`${prefix}_last`];
@@ -104,6 +145,9 @@ const userDisplayName = (prefix: string, row: RowDataPacket) => {
   return combined || full || userName || null;
 };
 
+/*
+ * This function is used to define the mapSubscriber type.
+*/
 const mapSubscriber = (row: RowDataPacket) => ({
   groupMemberId: Number(row.group_member_id),
   groupId: Number(row.group_id),
@@ -167,6 +211,9 @@ const mapSubscriber = (row: RowDataPacket) => ({
   updatedByName: userDisplayName('updated', row),
 });
 
+/*
+ * This function is used to define the writeHistory type.
+*/
 const writeHistory = async (
   connection: PoolConnection,
   groupMemberId: number,
@@ -238,6 +285,9 @@ const detailSelect = `
   LEFT JOIN tblUser uu ON uu.UserId = gm.updated_by
 `;
 
+/*
+ * This function is used to define the fetchDetailRow type.
+*/
 const fetchDetailRow = async (groupMemberId: number, connection?: PoolConnection) => {
   const db = connection ?? pool;
   const [rows] = await db.query<RowDataPacket[]>(
@@ -249,6 +299,9 @@ const fetchDetailRow = async (groupMemberId: number, connection?: PoolConnection
   return rows[0] ?? null;
 };
 
+/*
+ * This function is used to define the assertGroupExists type.
+*/
 const assertGroupExists = async (groupId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT
@@ -269,6 +322,9 @@ const assertGroupExists = async (groupId: number) => {
   return rows[0];
 };
 
+/*
+ * This function is used to define the assertMemberExists type.
+*/
 const assertMemberExists = async (memberId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT member_id, member_code, member_name, mobile_number, status
@@ -283,6 +339,9 @@ const assertMemberExists = async (memberId: number) => {
   return rows[0];
 };
 
+/*
+ * This function is used to define the assertTicketAvailable type.
+*/
 const assertTicketAvailable = async (
   groupId: number,
   ticketNumber: string,
@@ -303,6 +362,9 @@ const assertTicketAvailable = async (
   }
 };
 
+/*
+ * This function is used to define the assertMemberNotInGroup type.
+*/
 const assertMemberNotInGroup = async (
   groupId: number,
   memberId: number,
@@ -323,6 +385,9 @@ const assertMemberNotInGroup = async (
   }
 };
 
+/*
+ * This function is used to define the assertTicketWithinCapacity type.
+*/
 const assertTicketWithinCapacity = (ticketNumber: string, totalTickets: number) => {
   const ticketNum = Number(ticketNumber);
   if (!Number.isInteger(ticketNum) || ticketNum < 1 || ticketNum > totalTickets) {
@@ -332,6 +397,9 @@ const assertTicketWithinCapacity = (ticketNumber: string, totalTickets: number) 
   }
 };
 
+/*
+ * This function is used to define the buildAvailableTicketNumbers type.
+*/
 const buildAvailableTicketNumbers = (totalTickets: number, taken: Set<string>) => {
   const available: string[] = [];
   for (let i = 1; i <= totalTickets; i += 1) {
@@ -421,11 +489,17 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the monthsElapsedSince type.
+*/
 const monthsElapsedSince = (start: Date, today: Date) =>
   (today.getFullYear() - start.getFullYear()) * 12 +
   (today.getMonth() - start.getMonth()) +
   (today.getDate() >= start.getDate() ? 1 : 0);
 
+/*
+ * This function is used to define the addMonths type.
+*/
 const addMonths = (start: Date, months: number) => {
   const next = new Date(start);
   next.setMonth(next.getMonth() + months);

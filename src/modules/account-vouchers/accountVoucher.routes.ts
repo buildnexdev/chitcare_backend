@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the account voucher routes for the account vouchers.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -28,29 +34,44 @@ const TRANSACTION_CODES: Record<string, string> = {
   Journal: 'JV',
 };
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrZero type.
+*/
 const numOrZero = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
 };
 
+/*
+ * This function is used to define the normalizeVoucherType type.
+*/
 const normalizeVoucherType = (value: unknown) => {
   const s = emptyToNull(value);
   if (s && VOUCHER_TYPES.has(s)) return s;
   return null;
 };
 
+/*
+ * This function is used to define the defaultSeriesForType type.
+*/
 const defaultSeriesForType = (voucherType: string) => {
   const yy = String(new Date().getFullYear()).slice(-2);
   if (voucherType === 'CashReceipt') return `CR-${yy}`;
@@ -63,6 +84,9 @@ const defaultSeriesForType = (voucherType: string) => {
   return voucherType.slice(0, 6).toUpperCase();
 };
 
+/*
+ * This function is used to define the LineInput type.
+*/
 type LineInput = {
   accountId: number | null;
   accountName: string;
@@ -77,9 +101,15 @@ type LineInput = {
   sortOrder: number;
 };
 
+/*
+ * This function is used to define the lineDisplayAmount type.
+*/
 const lineDisplayAmount = (line: LineInput) =>
   Math.max(line.debitAmount + line.creditAmount, line.amount);
 
+/*
+ * This function is used to define the normalizeLines type.
+*/
 const normalizeLines = (raw: unknown, voucherType: string): LineInput[] => {
   if (!Array.isArray(raw)) return [];
   const isJournal = voucherType === 'Journal';
@@ -112,15 +142,27 @@ const normalizeLines = (raw: unknown, voucherType: string): LineInput[] => {
     .filter((line): line is LineInput => line !== null);
 };
 
+/*
+ * This function is used to define the sumLines type.
+*/
 const sumLines = (lines: LineInput[]) =>
   Math.round(lines.reduce((total, line) => total + lineDisplayAmount(line), 0) * 100) / 100;
 
+/*
+ * This function is used to define the sumDebits type.
+*/
 const sumDebits = (lines: LineInput[]) =>
   Math.round(lines.reduce((total, line) => total + line.debitAmount, 0) * 100) / 100;
 
+/*
+ * This function is used to define the sumCredits type.
+*/
 const sumCredits = (lines: LineInput[]) =>
   Math.round(lines.reduce((total, line) => total + line.creditAmount, 0) * 100) / 100;
 
+/*
+ * This function is used to define the assertJournalBalanced type.
+*/
 const assertJournalBalanced = (lines: LineInput[]) => {
   const debitTotal = sumDebits(lines);
   const creditTotal = sumCredits(lines);
@@ -132,6 +174,9 @@ const assertJournalBalanced = (lines: LineInput[]) => {
   }
 };
 
+/*
+ * This function is used to define the mapLineRow type.
+*/
 const mapLineRow = (row: RowDataPacket) => ({
   lineId: Number(row.line_id),
   voucherId: Number(row.voucher_id),
@@ -148,6 +193,9 @@ const mapLineRow = (row: RowDataPacket) => ({
   sortOrder: Number(row.sort_order ?? 0),
 });
 
+/*
+ * This function is used to define the mapHeaderRow type.
+*/
 const mapHeaderRow = (row: RowDataPacket, lines: ReturnType<typeof mapLineRow>[] = []) => {
   const voucherType = String(row.voucher_type ?? '');
   return {
@@ -186,6 +234,9 @@ const HEADER_SELECT = `
   LEFT JOIN tblUser mu ON mu.UserId = v.modified_by
 `;
 
+/*
+ * This function is used to define the loadLines type.
+*/
 const loadLines = async (connection: PoolConnection | typeof pool, voucherId: number) => {
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT * FROM tblAccountVoucherLine WHERE voucher_id = ? ORDER BY sort_order ASC, line_id ASC`,
@@ -194,6 +245,9 @@ const loadLines = async (connection: PoolConnection | typeof pool, voucherId: nu
   return rows.map(mapLineRow);
 };
 
+/*
+ * This function is used to define the replaceLines type.
+*/
 const replaceLines = async (connection: PoolConnection, voucherId: number, lines: LineInput[]) => {
   await connection.query(`DELETE FROM tblAccountVoucherLine WHERE voucher_id = ?`, [voucherId]);
   for (const line of lines) {
@@ -221,6 +275,9 @@ const replaceLines = async (connection: PoolConnection, voucherId: number, lines
   }
 };
 
+/*
+ * This function is used to define the nextVoucherNo type.
+*/
 async function nextVoucherNo(branchId: number, voucherType: string, series: string) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COALESCE(MAX(voucher_no), 0) + 1 AS next_no
@@ -231,6 +288,9 @@ async function nextVoucherNo(branchId: number, voucherType: string, series: stri
   return Number(rows[0]?.next_no ?? 1);
 }
 
+/*
+ * This function is used to define the resolveAccountName type.
+*/
 async function resolveAccountName(accountId: number | null, fallback: string | null) {
   if (!accountId) {
     return { accountName: fallback, currentBalance: 0 };

@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the database backup routes for the database backups.
+ */
 import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
@@ -12,11 +18,17 @@ const router = Router();
 const backupsRoot = path.join(process.cwd(), 'uploads', 'backups');
 fs.mkdirSync(backupsRoot, { recursive: true });
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);

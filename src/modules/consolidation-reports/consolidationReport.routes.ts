@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the consolidation report routes for the consolidation reports.
+ */
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,18 +14,27 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? n : null;
 };
 
+/*
+ * This function is used to define the strOrNull type.
+*/
 const strOrNull = (value: unknown) => {
   if (value === undefined || value === null) return null;
   const text = String(value).trim();
   return text ? text : null;
 };
 
+/*
+ * This function is used to define the dateOrNull type.
+*/
 const dateOrNull = (value: unknown) => {
   const text = strOrNull(value);
   if (!text) return null;
@@ -29,8 +44,19 @@ const dateOrNull = (value: unknown) => {
   return null;
 };
 
+/*
+ * This function is used to define the boolParam type.
+*/
 const boolParam = (value: unknown) => value === '1' || value === 'true' || value === 1 || value === true;
+
+/*
+ * This function is used to define the num type.
+*/
 const num = (value: unknown) => Number(value ?? 0);
+
+/*
+ * This function is used to define the isoDate type.
+*/
 const isoDate = (value: unknown) => {
   if (!value) return null;
   if (value instanceof Date) {
@@ -41,8 +67,15 @@ const isoDate = (value: unknown) => {
   }
   return String(value).slice(0, 10);
 };
+
+/*
+ * This function is used to define the today type.
+*/
 const today = () => isoDate(new Date()) as string;
 
+/*
+ * This function is used to define the dayBefore type.
+*/
 const dayBefore = (date: string) => {
   const d = new Date(`${date}T00:00:00`);
   d.setDate(d.getDate() - 1);
@@ -60,17 +93,31 @@ const runningInst = (commencement: string | null, asOnDate: string, duration: nu
 };
 
 export const POSITIONS = ['NPS', 'SB', 'PS', 'SF'] as const;
+
+/*
+ * This function is used to define the Position type.
+*/
 export type Position = (typeof POSITIONS)[number];
 
 const GROUP_CHOICES = ['Running', 'Closed', 'Both'] as const;
 
+/*
+ * This function is used to define the groupChoiceSql type.
+*/
 const groupChoiceSql = (choice: string | null) => {
   if (choice === 'Running') return ` AND g.group_status IN ('Running', 'Active', 'Open')`;
   if (choice === 'Closed') return ` AND g.group_status IN ('Closed', 'Completed', 'Terminated')`;
   return '';
 };
 
+/*
+ * This function is used to define the ModeBucket type.
+*/
 type ModeBucket = 'cash' | 'cheque' | 'online';
+
+/*
+ * This function is used to define the modeBucket type.
+*/
 const modeBucket = (raw: unknown): ModeBucket => {
   const mode = String(raw ?? '').toUpperCase();
   if (mode.includes('CHEQUE') || mode.includes('DD') || mode.includes('DEMAND')) return 'cheque';
@@ -90,6 +137,9 @@ const modeBucket = (raw: unknown): ModeBucket => {
 
 router.use(requireAuthentication);
 
+/*
+ * This function is used to define the loadCompany type.
+*/
 const loadCompany = async () => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT company_name, company_address, phone_number
@@ -103,6 +153,9 @@ const loadCompany = async () => {
   };
 };
 
+/*
+ * This function is used to define the loadBranchName type.
+*/
 const loadBranchName = async (branchId: number | null) => {
   if (!branchId) return 'All Branches';
   const [rows] = await pool.query<RowDataPacket[]>(
@@ -120,6 +173,9 @@ const resolveBranch = (query: Record<string, unknown>) => {
   return { allBranches, branchId: allBranches ? null : branchId };
 };
 
+/*
+ * This function is used to define the Ticket type.
+*/
 type Ticket = {
   groupMemberId: number;
   groupId: number;
@@ -238,6 +294,9 @@ const loadTickets = async (args: {
   });
 };
 
+/*
+ * This function is used to define the ReceiptAgg type.
+*/
 type ReceiptAgg = { paidUpTo: number; lessAtCr: number; amount: number };
 
 /** Instalments paid, dividend credit and amount received per ticket, up to `toDate` (and from `fromDate`). */
@@ -275,6 +334,9 @@ const loadReceiptAggregates = async (
 
 const emptyAgg: ReceiptAgg = { paidUpTo: 0, lessAtCr: 0, amount: 0 };
 
+/*
+ * This function is used to define the TicketDues type.
+*/
 type TicketDues = {
   running: number;
   paidUpTo: number;
@@ -285,6 +347,9 @@ type TicketDues = {
   outstanding: number;
 };
 
+/*
+ * This function is used to define the ticketDues type.
+*/
 const ticketDues = (ticket: Ticket, agg: ReceiptAgg, asOnDate: string): TicketDues => {
   const running = runningInst(ticket.commencementDate, asOnDate, ticket.duration);
   const paidUpTo = agg.paidUpTo;
@@ -597,6 +662,9 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the loadPeriodReceipts type.
+*/
 const loadPeriodReceipts = async (args: {
   branchId: number | null;
   fromDate: string;
@@ -630,6 +698,9 @@ const loadPeriodReceipts = async (args: {
   return rows;
 };
 
+/*
+ * This function is used to define the periodFilters type.
+*/
 const periodFilters = (query: Record<string, unknown>) => {
   const fromDate = dateOrNull(query.fromDate);
   const toDate = dateOrNull(query.toDate) ?? today();
@@ -638,8 +709,19 @@ const periodFilters = (query: Record<string, unknown>) => {
   return { fromDate, toDate };
 };
 
+/*
+ * This function is used to define the ModeTotals type.
+*/
 type ModeTotals = { receipts: number; cash: number; cheque: number; online: number; charges: number; total: number };
+
+/*
+ * This function is used to define the emptyModeTotals type.
+*/
 const emptyModeTotals = (): ModeTotals => ({ receipts: 0, cash: 0, cheque: 0, online: 0, charges: 0, total: 0 });
+
+/*
+ * This function is used to define the addReceipt type.
+*/
 const addReceipt = (acc: ModeTotals, row: RowDataPacket) => {
   const amount = num(row.receipt_amount);
   acc.receipts += 1;

@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the route routes.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,25 +14,40 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the RouteStatus type.
+*/
 type RouteStatus = 'Active' | 'Inactive';
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the parseStatus type.
+*/
 const parseStatus = (value: unknown, fallback: RouteStatus = 'Active'): RouteStatus => {
   const normalized = String(value ?? '')
     .trim()
@@ -36,6 +57,9 @@ const parseStatus = (value: unknown, fallback: RouteStatus = 'Active'): RouteSta
   return fallback;
 };
 
+/*
+ * This function is used to define the parseAreaIds type.
+*/
 const parseAreaIds = (value: unknown): number[] => {
   if (!Array.isArray(value)) return [];
   const ids: number[] = [];
@@ -49,6 +73,9 @@ const parseAreaIds = (value: unknown): number[] => {
   return ids;
 };
 
+/*
+ * This function is used to define the mapRoute type.
+*/
 const mapRoute = (row: RowDataPacket, areas: Array<Record<string, unknown>> = []) => ({
   routeId: Number(row.route_id),
   routeCode: row.route_code,
@@ -82,6 +109,9 @@ const mapRoute = (row: RowDataPacket, areas: Array<Record<string, unknown>> = []
   createdBy: row.created_by ? Number(row.created_by) : null,
 });
 
+/*
+ * This function is used to define the loadRouteAreas type.
+*/
 const loadRouteAreas = async (routeId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT

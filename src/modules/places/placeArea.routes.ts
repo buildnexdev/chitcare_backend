@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the place area routes for the places.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -22,6 +28,9 @@ import {
 
 const router = Router();
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   areaId: Number(row.area_id),
   areaCode: row.area_code,
@@ -78,6 +87,9 @@ const listFrom = `
 
 router.use(requireAuthentication);
 
+/*
+ * This function is used to define the validateHierarchy type.
+*/
 const validateHierarchy = async (
   countryId: number,
   stateId: number,
@@ -94,6 +106,9 @@ const validateHierarchy = async (
   }
 };
 
+/*
+ * This function is used to define the resolveAreaGeo type.
+*/
 const resolveAreaGeo = async (
   body: Record<string, unknown>,
   routeId: number,

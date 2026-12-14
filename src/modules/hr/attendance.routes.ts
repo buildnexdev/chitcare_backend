@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the attendance routes for the hr.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -17,30 +23,53 @@ export const ATTENDANCE_STATUSES = [
   'Week Off',
   'Holiday',
 ] as const;
+
+/*
+ * This function is used to define the AttendanceStatus type.
+*/
 type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+/*
+ * This function is used to define the str type.
+*/
 const str = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? n : null;
 };
 
+/*
+ * This function is used to define the localToday type.
+*/
 const localToday = () => {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 
+/*
+ * This function is used to define the isIsoDate type.
+*/
 const isIsoDate = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(`${value}T00:00:00`).getTime());
 
+/*
+ * This function is used to define the requireDate type.
+*/
 const requireDate = (value: unknown, label = 'Date') => {
   const text = str(value);
   if (!isIsoDate(text)) throw AppError.validation(`${label} must be a valid date.`);
   return text;
 };
 
+/*
+ * This function is used to define the timeOrNull type.
+*/
 const timeOrNull = (value: unknown, label: string) => {
   const text = str(value);
   if (!text) return null;
@@ -50,8 +79,14 @@ const timeOrNull = (value: unknown, label: string) => {
   return text.slice(0, 5);
 };
 
+/*
+ * This function is used to define the minutesOf type.
+*/
 const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
+/*
+ * This function is used to define the isWeeklyOff type.
+*/
 const isWeeklyOff = (weeklyOff: string | null, date: string) => {
   if (!weeklyOff) return false;
   const day = WEEKDAYS[new Date(`${date}T00:00:00`).getDay()];

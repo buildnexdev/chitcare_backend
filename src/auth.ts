@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the auth.
+ */
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import type { RowDataPacket } from 'mysql2/promise';
@@ -9,6 +15,9 @@ export type { AuthUser };
 const jwtSecret = process.env.JWT_SECRET ?? 'chit_dev_jwt_secret_change_me';
 const jwtExpiresIn = process.env.JWT_EXPIRES_IN ?? '8h';
 
+/*
+ * This function is used to define the createAccessToken type.
+*/
 export const createAccessToken = (user: AuthUser): string => {
   return jwt.sign(
     {
@@ -24,6 +33,9 @@ export const createAccessToken = (user: AuthUser): string => {
   );
 };
 
+/*
+ * This function is used to define the verifyAccessToken type.
+*/
 export const verifyAccessToken = (token: string): AuthUser | null => {
   try {
     const payload = jwt.verify(token, jwtSecret) as AuthUser;
@@ -35,12 +47,17 @@ export const verifyAccessToken = (token: string): AuthUser | null => {
       role: String(payload.role ?? 'User'),
       email: payload.email ?? null,
       branchId: payload.branchId == null ? null : Number(payload.branchId),
+      isAdmin: false,
+      companyId: 0,
     };
   } catch {
     return null;
   }
 };
 
+/*
+ * This function is used to define the getTokenExpiryDate type.
+*/
 export const getTokenExpiryDate = (): Date => {
   const expires = new Date();
   const match = /^(\d+)([smhd])$/i.exec(jwtExpiresIn.trim());
@@ -60,6 +77,9 @@ export const getTokenExpiryDate = (): Date => {
   return expires;
 };
 
+/*
+ * This function is used to define the requireAuthentication type.
+*/
 export const requireAuthentication = async (
   request: Request,
   response: Response,
@@ -128,6 +148,8 @@ export const requireAuthentication = async (
       role: currentUser.Role,
       email: currentUser.Email,
       branchId: null,
+      isAdmin: false,
+      companyId: 0,
     };
     next();
   } catch (error) {

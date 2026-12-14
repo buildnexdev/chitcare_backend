@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the surety form submission routes for the surety form submissions.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,20 +14,32 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the memberNameExpr type.
+*/
 const memberNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.member_name), ''), CONCAT('Member #', ${alias}.member_id))`;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the GuarantorInput type.
+*/
 type GuarantorInput = {
   guarantorId: number | null;
   guarantorName: string;
@@ -29,6 +47,9 @@ type GuarantorInput = {
   sortOrder: number;
 };
 
+/*
+ * This function is used to define the normalizeGuarantors type.
+*/
 const normalizeGuarantors = (value: unknown): GuarantorInput[] => {
   if (!Array.isArray(value)) return [];
   return value
@@ -46,6 +67,9 @@ const normalizeGuarantors = (value: unknown): GuarantorInput[] => {
     .filter((row): row is GuarantorInput => row !== null);
 };
 
+/*
+ * This function is used to define the mapGuarantorRow type.
+*/
 const mapGuarantorRow = (row: RowDataPacket) => ({
   id: Number(row.id),
   submissionId: Number(row.submission_id),
@@ -55,6 +79,9 @@ const mapGuarantorRow = (row: RowDataPacket) => ({
   sortOrder: Number(row.sort_order ?? 0),
 });
 
+/*
+ * This function is used to define the loadGuarantors type.
+*/
 const loadGuarantors = async (connection: PoolConnection | typeof pool, submissionId: number) => {
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT * FROM tblSuretyFormSubmissionGuarantor
@@ -65,6 +92,9 @@ const loadGuarantors = async (connection: PoolConnection | typeof pool, submissi
   return rows.map(mapGuarantorRow);
 };
 
+/*
+ * This function is used to define the mapSubmissionRow type.
+*/
 const mapSubmissionRow = (
   row: RowDataPacket,
   guarantors: ReturnType<typeof mapGuarantorRow>[]
@@ -94,6 +124,9 @@ const HEADER_SELECT = `
   LEFT JOIN tblChitGroup g ON g.group_id = s.group_id
 `;
 
+/*
+ * This function is used to define the loadLatestIssueGuarantors type.
+*/
 async function loadLatestIssueGuarantors(
   branchId: number,
   groupId: number,
@@ -131,6 +164,9 @@ async function loadLatestIssueGuarantors(
   };
 }
 
+/*
+ * This function is used to define the buildPreview type.
+*/
 async function buildPreview(branchId: number, groupId: number, ticketNumber: string) {
   const [memberRows] = await pool.query<RowDataPacket[]>(
     `SELECT gm.ticket_number, ${memberNameExpr('m')} AS prized_subscriber,
@@ -169,6 +205,9 @@ async function buildPreview(branchId: number, groupId: number, ticketNumber: str
   };
 }
 
+/*
+ * This function is used to define the replaceGuarantors type.
+*/
 const replaceGuarantors = async (
   connection: PoolConnection,
   submissionId: number,

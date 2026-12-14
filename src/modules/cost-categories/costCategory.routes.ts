@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the cost category routes for the cost categories.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -12,29 +18,44 @@ const CATEGORY_TYPES = ['Direct Cost', 'Indirect Cost'] as const;
 const COST_NATURES = ['Fixed', 'Variable', 'Semi-Variable'] as const;
 const BUDGET_PERIODS = ['Monthly', 'Quarterly', 'Yearly'] as const;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the boolToTiny type.
+*/
 const boolToTiny = (value: unknown, fallback = false) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === false || value === 0 || value === '0' || value === 'false') return 0;
   return 1;
 };
 
+/*
+ * This function is used to define the toIdArray type.
+*/
 const toIdArray = (value: unknown): number[] => {
   if (!Array.isArray(value)) return [];
   return value
@@ -42,6 +63,9 @@ const toIdArray = (value: unknown): number[] => {
     .filter((item) => Number.isInteger(item) && item > 0);
 };
 
+/*
+ * This function is used to define the generateCategoryCode type.
+*/
 const generateCategoryCode = async (connection: PoolConnection) => {
   const year = new Date().getFullYear();
   const [rows] = await connection.query<RowDataPacket[]>(
@@ -52,6 +76,9 @@ const generateCategoryCode = async (connection: PoolConnection) => {
   return `CCAT-${year}-${String(next).padStart(4, '0')}`;
 };
 
+/*
+ * This function is used to define the writeStatusHistory type.
+*/
 const writeStatusHistory = async (
   connection: PoolConnection,
   categoryId: number,
@@ -69,6 +96,9 @@ const writeStatusHistory = async (
   );
 };
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   categoryId: Number(row.category_id),
   categoryCode: row.category_code,
@@ -122,6 +152,9 @@ const mapRow = (row: RowDataPacket) => ({
   branchNames: row.branch_names ?? null,
 });
 
+/*
+ * This function is used to define the fetchActiveBranchIds type.
+*/
 const fetchActiveBranchIds = async (connection: PoolConnection): Promise<number[]> => {
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT branchID AS branch_id FROM tblBranch WHERE COALESCE(isActive, 1) = 1`
@@ -131,6 +164,9 @@ const fetchActiveBranchIds = async (connection: PoolConnection): Promise<number[
     .filter((id) => Number.isInteger(id) && id > 0);
 };
 
+/*
+ * This function is used to define the resolveLedgerAccount type.
+*/
 const resolveLedgerAccount = async (expenseLedgerAccountId: number) => {
   const [ledgerRows] = await pool.query<RowDataPacket[]>(
     `SELECT account_id, account_group_id, status FROM tblAccount WHERE account_id = ? LIMIT 1`,
@@ -145,6 +181,9 @@ const resolveLedgerAccount = async (expenseLedgerAccountId: number) => {
   };
 };
 
+/*
+ * This function is used to define the upsertMappings type.
+*/
 const upsertMappings = async (
   connection: PoolConnection,
   categoryId: number,

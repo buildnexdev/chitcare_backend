@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the staff tr book entry routes for the staff tr books.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -11,17 +17,26 @@ const router = Router();
 const SERIES_RE = /^[A-Za-z0-9][A-Za-z0-9 _/-]*$/;
 const MAX_RECEIPT_NO = 99999999;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   entryId: Number(row.entry_id),
   bookSeries: row.book_series,
@@ -40,6 +55,9 @@ const issuedExpr = `(
   WHERE i.entry_id = e.entry_id AND i.isPublish = 1 AND i.status = 'Active'
 )`;
 
+/*
+ * This function is used to define the parsePayload type.
+*/
 const parsePayload = (body: Record<string, unknown>) => {
   const bookSeries = emptyToNull(body.bookSeries);
   const bookNo = intOrNull(body.bookNo);
@@ -61,6 +79,9 @@ const parsePayload = (body: Record<string, unknown>) => {
   return { bookSeries, bookNo, fromNo, toNo, status };
 };
 
+/*
+ * This function is used to define the assertUnique type.
+*/
 const assertUnique = async (
   payload: ReturnType<typeof parsePayload>,
   excludeEntryId: number | null
@@ -90,6 +111,9 @@ const assertUnique = async (
   }
 };
 
+/*
+ * This function is used to define the parseId type.
+*/
 const parseId = (value: unknown) => {
   const entryId = Number(value);
   if (!Number.isInteger(entryId) || entryId < 1) {
@@ -98,6 +122,9 @@ const parseId = (value: unknown) => {
   return entryId;
 };
 
+/*
+ * This function is used to define the loadEntry type.
+*/
 const loadEntry = async (entryId: number) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT e.*, ${issuedExpr} AS is_issued

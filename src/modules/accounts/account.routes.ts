@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the account routes for the accounts.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -9,29 +15,44 @@ import { encryptField, lastDigits, maskAccountNumber } from '../../shared/fieldE
 
 const router = Router();
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the boolToTiny type.
+*/
 const boolToTiny = (value: unknown, fallback = false) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === false || value === 0 || value === '0' || value === 'false') return 0;
   return 1;
 };
 
+/*
+ * This function is used to define the toIdArray type.
+*/
 const toIdArray = (value: unknown): number[] => {
   if (!Array.isArray(value)) return [];
   return value
@@ -39,11 +60,17 @@ const toIdArray = (value: unknown): number[] => {
     .filter((item) => Number.isInteger(item) && item > 0);
 };
 
+/*
+ * This function is used to define the isBankGroup type.
+*/
 const isBankGroup = (groupName?: string | null, accountType?: string | null) => {
   const text = `${groupName ?? ''} ${accountType ?? ''}`.toLowerCase();
   return text.includes('bank');
 };
 
+/*
+ * This function is used to define the generateAccountCode type.
+*/
 const generateAccountCode = async (connection: PoolConnection) => {
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total FROM tblAccount`
@@ -52,6 +79,9 @@ const generateAccountCode = async (connection: PoolConnection) => {
   return `ACC${String(next).padStart(3, '0')}`;
 };
 
+/*
+ * This function is used to define the writeStatusHistory type.
+*/
 const writeStatusHistory = async (
   connection: PoolConnection,
   accountId: number,
@@ -68,6 +98,9 @@ const writeStatusHistory = async (
   );
 };
 
+/*
+ * This function is used to define the mapListRow type.
+*/
 const mapListRow = (row: RowDataPacket) => {
   const accessMode = row.access_mode === 'Limited' ? 'Limited' : 'All';
   return {
@@ -102,6 +135,9 @@ const mapListRow = (row: RowDataPacket) => {
   };
 };
 
+/*
+ * This function is used to define the upsertChildren type.
+*/
 const upsertChildren = async (
   connection: PoolConnection,
   accountId: number,

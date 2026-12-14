@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the suite file.
+ */
 import { Router } from 'express';
 import courtRoutes from './court.routes';
 import advocateRoutes from './advocate.routes';

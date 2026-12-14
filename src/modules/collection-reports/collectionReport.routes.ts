@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the collection report routes for the collection reports.
+ */
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,18 +14,27 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? n : null;
 };
 
+/*
+ * This function is used to define the strOrNull type.
+*/
 const strOrNull = (value: unknown) => {
   if (value === undefined || value === null) return null;
   const text = String(value).trim();
   return text ? text : null;
 };
 
+/*
+ * This function is used to define the dateOrNull type.
+*/
 const dateOrNull = (value: unknown) => {
   const text = strOrNull(value);
   if (!text) return null;
@@ -29,17 +44,33 @@ const dateOrNull = (value: unknown) => {
   return null;
 };
 
+/*
+ * This function is used to define the num type.
+*/
 const num = (value: unknown) => Number(value ?? 0);
+
+/*
+ * This function is used to define the isoDate type.
+*/
 const isoDate = (value: unknown) => (value ? String(value).slice(0, 10) : null);
 
 const modeExpr = `UPPER(COALESCE(r.mode, r.payment_mode, ''))`;
 
+/*
+ * This function is used to define the isCashMode type.
+*/
 const isCashMode = (mode: string) =>
   !mode || mode.includes('CASH') || mode === 'C';
 
+/*
+ * This function is used to define the isChequeMode type.
+*/
 const isChequeMode = (mode: string) =>
   mode.includes('CHEQUE') || mode.includes('DD') || mode.includes('DEMAND');
 
+/*
+ * This function is used to define the applyDateRangeFilter type.
+*/
 const applyDateRangeFilter = (
   where: string,
   params: Array<string | number>,
@@ -133,6 +164,9 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the mapReceiptMoney type.
+*/
 const mapReceiptMoney = (row: RowDataPacket) => {
   const mode = String(row.mode_value ?? '').toUpperCase();
   const amount = num(row.receipt_amount);
@@ -672,6 +706,9 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the mapObcRow type.
+*/
 const mapObcRow = (row: RowDataPacket, branchName: string) => {
   const money = mapReceiptMoney(row);
   const totalAmt =

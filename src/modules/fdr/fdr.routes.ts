@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the fdr routes.
+ */
 import { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +21,14 @@ const FDR_STATUSES = ['Active', 'Matured', 'Closed', 'Renewed'] as const;
 const VERIFICATION_STATUSES = ['Pending', 'Verified', 'Rejected'] as const;
 const DEPOSIT_TYPES = ['Cumulative', 'Non-Cumulative'] as const;
 
+/*
+ * This function is used to define the FdrStatus type.
+*/
 type FdrStatus = (typeof FDR_STATUSES)[number];
+
+/*
+ * This function is used to define the VerificationStatus type.
+*/
 type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 
 const uploadsRoot = path.join(process.cwd(), 'uploads', 'fdr');
@@ -50,29 +63,44 @@ const upload = multer({
   },
 });
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the parseFdrStatus type.
+*/
 const parseFdrStatus = (value: unknown, fallback: FdrStatus = 'Active'): FdrStatus => {
   const text = String(value ?? '').trim();
   if ((FDR_STATUSES as readonly string[]).includes(text)) return text as FdrStatus;
   return fallback;
 };
 
+/*
+ * This function is used to define the parseVerificationStatus type.
+*/
 const parseVerificationStatus = (
   value: unknown,
   fallback: VerificationStatus = 'Pending'
@@ -84,6 +112,9 @@ const parseVerificationStatus = (
   return fallback;
 };
 
+/*
+ * This function is used to define the maskAccountNumber type.
+*/
 const maskAccountNumber = (value: unknown) => {
   const text = emptyToNull(value);
   if (!text) return null;
@@ -91,6 +122,9 @@ const maskAccountNumber = (value: unknown) => {
   return `${'*'.repeat(Math.max(4, text.length - 4))}${text.slice(-4)}`;
 };
 
+/*
+ * This function is used to define the generateFdrCode type.
+*/
 const generateFdrCode = async (connection: PoolConnection) => {
   const year = new Date().getFullYear();
   const [rows] = await connection.query<RowDataPacket[]>(
@@ -101,6 +135,9 @@ const generateFdrCode = async (connection: PoolConnection) => {
   return `FDR-${year}-${String(next).padStart(4, '0')}`;
 };
 
+/*
+ * This function is used to define the mapFdr type.
+*/
 const mapFdr = (row: RowDataPacket, revealAccount = false) => ({
   fdrId: Number(row.fdr_id),
   fdrCode: row.fdr_code,
@@ -163,6 +200,9 @@ const detailSelect = `
   LEFT JOIN tblUser u ON u.UserId = f.verified_by
 `;
 
+/*
+ * This function is used to define the assertUniqueFdrNumber type.
+*/
 const assertUniqueFdrNumber = async (fdrNumber: string, excludeFdrId?: number) => {
   const params: Array<string | number> = [fdrNumber];
   let sql = `SELECT fdr_id FROM tblFdr WHERE fdr_number = ?`;
@@ -176,6 +216,9 @@ const assertUniqueFdrNumber = async (fdrNumber: string, excludeFdrId?: number) =
   }
 };
 
+/*
+ * This function is used to define the assertGroupBranchPso type.
+*/
 const assertGroupBranchPso = async (
   groupId: number,
   branchId: number,
@@ -220,6 +263,9 @@ const assertGroupBranchPso = async (
   }
 };
 
+/*
+ * This function is used to define the validateDeposit type.
+*/
 const validateDeposit = (payload: {
   depositAmount: number;
   interestRate: number;
@@ -241,6 +287,9 @@ const validateDeposit = (payload: {
   }
 };
 
+/*
+ * This function is used to define the writeHistory type.
+*/
 const writeHistory = async (
   connection: PoolConnection,
   fdrId: number,
@@ -267,6 +316,9 @@ const writeHistory = async (
   );
 };
 
+/*
+ * This function is used to define the resolveBankName type.
+*/
 const resolveBankName = async (bankId: number | null, bankNameInput: string | null) => {
   if (bankId) {
     const [rows] = await pool.query<RowDataPacket[]>(
@@ -731,6 +783,9 @@ router.patch(
   })
 );
 
+/*
+ * This function is used to define the setStatus type.
+*/
 const setStatus = async (
   fdrId: number,
   nextStatus: FdrStatus,

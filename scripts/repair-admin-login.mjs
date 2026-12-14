@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the repair admin login.
+ */
 import mysql from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
 

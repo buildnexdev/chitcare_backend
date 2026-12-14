@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the pso routes.
+ */
 import { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +18,10 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 const router = Router();
 
 const STATUSES = ['Pending', 'Approved', 'Rejected', 'Expired'] as const;
+
+/*
+ * This function is used to define the PsoStatus type.
+*/
 type PsoStatus = (typeof STATUSES)[number];
 
 const uploadsRoot = path.join(process.cwd(), 'uploads', 'pso');
@@ -40,35 +50,53 @@ const upload = multer({
   },
 });
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the boolToTiny type.
+*/
 const boolToTiny = (value: unknown, fallback = true) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === false || value === 0 || value === '0' || value === 'false') return 0;
   return 1;
 };
 
+/*
+ * This function is used to define the parseStatus type.
+*/
 const parseStatus = (value: unknown, fallback: PsoStatus = 'Pending'): PsoStatus => {
   const text = String(value ?? '').trim();
   if ((STATUSES as readonly string[]).includes(text)) return text as PsoStatus;
   return fallback;
 };
 
+/*
+ * This function is used to define the mapPso type.
+*/
 const mapPso = (row: RowDataPacket) => ({
   psoId: Number(row.pso_id),
   psoNumber: row.pso_number,
@@ -104,6 +132,9 @@ const mapPso = (row: RowDataPacket) => ({
   updatedBy: row.updated_by ? Number(row.updated_by) : null,
 });
 
+/*
+ * This function is used to define the assertGroupAndBranch type.
+*/
 const assertGroupAndBranch = async (groupId: number, branchId: number) => {
   const [groupRows] = await pool.query<RowDataPacket[]>(
     `SELECT group_id, branch_id, group_status
@@ -128,6 +159,9 @@ const assertGroupAndBranch = async (groupId: number, branchId: number) => {
   }
 };
 
+/*
+ * This function is used to define the assertUniquePsoNumber type.
+*/
 const assertUniquePsoNumber = async (psoNumber: string, excludePsoId?: number) => {
   const params: Array<string | number> = [psoNumber];
   let sql = `SELECT pso_id FROM tblPso WHERE pso_number = ?`;
@@ -141,12 +175,18 @@ const assertUniquePsoNumber = async (psoNumber: string, excludePsoId?: number) =
   }
 };
 
+/*
+ * This function is used to define the validateDates type.
+*/
 const validateDates = (psoDate: string, validityDate: string) => {
   if (validityDate < psoDate) {
     throw AppError.validation('PSO validity date cannot be before PSO date.');
   }
 };
 
+/*
+ * This function is used to define the writeHistory type.
+*/
 const writeHistory = async (
   connection: PoolConnection,
   psoId: number,

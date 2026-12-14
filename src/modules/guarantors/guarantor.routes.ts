@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the guarantor routes for the guarantors.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -10,23 +16,35 @@ import { encryptField, lastDigits, maskAadhaar, maskPan } from '../../shared/fie
 
 const router = Router();
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the dateOrNull type.
+*/
 const dateOrNull = (value: unknown) => emptyToNull(value);
 
 const RELATIONSHIPS = [
@@ -40,6 +58,9 @@ const RELATIONSHIPS = [
   'Other',
 ] as const;
 
+/*
+ * This function is used to define the generateGuarantorCode type.
+*/
 const generateGuarantorCode = async (connection: PoolConnection) => {
   const year = new Date().getFullYear();
   const [rows] = await connection.query<RowDataPacket[]>(
@@ -53,6 +74,9 @@ const generateGuarantorCode = async (connection: PoolConnection) => {
 const META_START = '---GUARANTOR_META---';
 const META_END = '---END_GUARANTOR_META---';
 
+/*
+ * This function is used to define the parseGuarantorMeta type.
+*/
 const parseGuarantorMeta = (remarks: unknown) => {
   const raw = typeof remarks === 'string' ? remarks : '';
   const start = raw.indexOf(META_START);
@@ -65,6 +89,9 @@ const parseGuarantorMeta = (remarks: unknown) => {
   }
 };
 
+/*
+ * This function is used to define the activityFromMeta type.
+*/
 const activityFromMeta = (meta: Record<string, unknown>) => {
   const flags: string[] = [];
   if (meta.introducedAsMember) flags.push('M');
@@ -75,6 +102,9 @@ const activityFromMeta = (meta: Record<string, unknown>) => {
   return flags.join(', ') || 'G';
 };
 
+/*
+ * This function is used to define the mapListRow type.
+*/
 const mapListRow = (row: RowDataPacket) => {
   const meta = parseGuarantorMeta(row.remarks);
   return {
@@ -101,6 +131,9 @@ const mapListRow = (row: RowDataPacket) => {
   };
 };
 
+/*
+ * This function is used to define the mapMapping type.
+*/
 const mapMapping = (row: RowDataPacket) => ({
   mappingId: Number(row.mapping_id),
   guarantorId: Number(row.guarantor_id),
@@ -121,6 +154,9 @@ const mapMapping = (row: RowDataPacket) => ({
   remarks: row.remarks ?? null,
 });
 
+/*
+ * This function is used to define the writeVerificationHistory type.
+*/
 const writeVerificationHistory = async (
   connection: PoolConnection,
   guarantorId: number,
@@ -138,6 +174,9 @@ const writeVerificationHistory = async (
   );
 };
 
+/*
+ * This function is used to define the writeStatusHistory type.
+*/
 const writeStatusHistory = async (
   connection: PoolConnection,
   guarantorId: number,
@@ -155,6 +194,9 @@ const writeStatusHistory = async (
   );
 };
 
+/*
+ * This function is used to define the upsertChildren type.
+*/
 const upsertChildren = async (
   connection: PoolConnection,
   guarantorId: number,

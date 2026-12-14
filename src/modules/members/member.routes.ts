@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the member routes for the members.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -15,25 +21,40 @@ import {
 
 const router = Router();
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the dateOrNull type.
+*/
 const dateOrNull = (value: unknown) => {
   const text = emptyToNull(value);
   if (!text) return null;
   return text;
 };
 
+/*
+ * This function is used to define the formatMemberCode type.
+*/
 const formatMemberCode = (memberId: number) => `MEM-${String(memberId).padStart(6, '0')}`;
 
+/*
+ * This function is used to define the peekNextMemberCode type.
+*/
 const peekNextMemberCode = async () => {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COALESCE(MAX(member_id), 0) + 1 AS nextId FROM tblMember`
@@ -42,6 +63,9 @@ const peekNextMemberCode = async () => {
   return { nextMemberId: nextId, memberCode: formatMemberCode(nextId) };
 };
 
+/*
+ * This function is used to define the mapListMember type.
+*/
 const mapListMember = (row: RowDataPacket) => ({
   memberId: Number(row.member_id),
   memberCode: row.member_code,
@@ -361,6 +385,9 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the upsertRelated type.
+*/
 const upsertRelated = async (
   connection: Awaited<ReturnType<typeof pool.getConnection>>,
   memberId: number,

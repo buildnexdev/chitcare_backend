@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the suit file ep declaration report for the suit file ep declarations.
+ */
 export const SUIT_FILE_EP_DECLARATION_REPORT = {
   title: 'Suit File EP Declaration Register',
   columns: [

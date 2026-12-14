@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the chit group routes for the chit groups.
+ */
 import { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,13 +39,23 @@ const STATUSES = [
   'Completed',
   'Closed',
 ] as const;
+
+/*
+ * This function is used to define the GroupStatus type.
+*/
 type GroupStatus = (typeof STATUSES)[number];
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the safeRollback type.
+*/
 const safeRollback = async (connection: PoolConnection) => {
   try {
     await connection.rollback();
@@ -75,24 +91,36 @@ const toSqlTime = (value: unknown) => {
   return null;
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the boolToTiny type.
+*/
 const boolToTiny = (value: unknown, fallback = false) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === false || value === 0 || value === '0' || value === 'false') return 0;
   return 1;
 };
 
+/*
+ * This function is used to define the addMonths type.
+*/
 const addMonths = (dateText: string, months: number) => {
   const date = new Date(`${dateText}T00:00:00`);
   if (Number.isNaN(date.getTime())) return null;
@@ -102,6 +130,9 @@ const addMonths = (dateText: string, months: number) => {
   return date.toISOString().slice(0, 10);
 };
 
+/*
+ * This function is used to define the addDays type.
+*/
 const addDays = (dateText: string, days: number) => {
   const date = new Date(`${dateText}T00:00:00`);
   if (Number.isNaN(date.getTime())) return null;
@@ -109,6 +140,9 @@ const addDays = (dateText: string, days: number) => {
   return date.toISOString().slice(0, 10);
 };
 
+/*
+ * This function is used to define the calcGroupEndDate type.
+*/
 const calcGroupEndDate = (startDate: string, installments: number, chitType: string | null) => {
   if (!installments || installments < 1) return startDate;
   if (chitType === 'Weekly') return addDays(startDate, installments * 7);
@@ -116,6 +150,9 @@ const calcGroupEndDate = (startDate: string, installments: number, chitType: str
   return addMonths(startDate, installments);
 };
 
+/*
+ * This function is used to define the assertInstallmentMatchesMembers type.
+*/
 const assertInstallmentMatchesMembers = (
   totalValue: number | null,
   members: number | null,
@@ -131,6 +168,9 @@ const assertInstallmentMatchesMembers = (
   }
 };
 
+/*
+ * This function is used to define the assertBidRanges type.
+*/
 const assertBidRanges = (body: Record<string, unknown>) => {
   const financial = (body.financial ?? {}) as Record<string, unknown>;
   const auction = (body.auction ?? {}) as Record<string, unknown>;
@@ -146,6 +186,9 @@ const assertBidRanges = (body: Record<string, unknown>) => {
   }
 };
 
+/*
+ * This function is used to define the assertEnrollmentCapacity type.
+*/
 const assertEnrollmentCapacity = (body: Record<string, unknown>, numberOfMembers: number) => {
   const enrollment = (body.enrollment ?? {}) as Record<string, unknown>;
   const maximumMembers = intOrNull(enrollment.maximumMembers);
@@ -154,6 +197,9 @@ const assertEnrollmentCapacity = (body: Record<string, unknown>, numberOfMembers
   }
 };
 
+/*
+ * This function is used to define the assertActiveLedgers type.
+*/
 const assertActiveLedgers = async (accounts: Record<string, unknown>) => {
   const ids = [
     intOrNull(accounts.collectionAccountId),
@@ -183,6 +229,9 @@ const assertActiveLedgers = async (accounts: Record<string, unknown>) => {
   }
 };
 
+/*
+ * This function is used to define the generateGroupCode type.
+*/
 const generateGroupCode = async (connection: PoolConnection) => {
   const year = new Date().getFullYear();
   const [rows] = await connection.query<RowDataPacket[]>(
@@ -193,6 +242,9 @@ const generateGroupCode = async (connection: PoolConnection) => {
   return `CG-${year}-${String(next).padStart(4, '0')}`;
 };
 
+/*
+ * This function is used to define the mapListRow type.
+*/
 const mapListRow = (row: RowDataPacket) => ({
   groupId: Number(row.group_id),
   groupCode: row.group_code,
@@ -232,6 +284,9 @@ const mapListRow = (row: RowDataPacket) => ({
   remarks: row.remarks ?? null,
 });
 
+/*
+ * This function is used to define the assertActiveReady type.
+*/
 const assertActiveReady = (body: Record<string, unknown>) => {
   const financial = (body.financial ?? {}) as Record<string, unknown>;
   const auction = (body.auction ?? {}) as Record<string, unknown>;
@@ -269,6 +324,9 @@ const assertActiveReady = (body: Record<string, unknown>) => {
   }
 };
 
+/*
+ * This function is used to define the writeStatusHistory type.
+*/
 const writeStatusHistory = async (
   connection: PoolConnection,
   groupId: number,
@@ -284,6 +342,9 @@ const writeStatusHistory = async (
   );
 };
 
+/*
+ * This function is used to define the upsertChildren type.
+*/
 const upsertChildren = async (
   connection: PoolConnection,
   groupId: number,

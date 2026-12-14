@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the enrollment report routes for the enrollment reports.
+ */
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,18 +14,27 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? n : null;
 };
 
+/*
+ * This function is used to define the strOrNull type.
+*/
 const strOrNull = (value: unknown) => {
   if (value === undefined || value === null) return null;
   const text = String(value).trim();
   return text ? text : null;
 };
 
+/*
+ * This function is used to define the dateOrNull type.
+*/
 const dateOrNull = (value: unknown) => {
   const text = strOrNull(value);
   if (!text) return null;
@@ -29,8 +44,14 @@ const dateOrNull = (value: unknown) => {
   return null;
 };
 
+/*
+ * This function is used to define the num type.
+*/
 const num = (value: unknown) => Number(value ?? 0);
 
+/*
+ * This function is used to define the isoDate type.
+*/
 const isoDate = (value: unknown) =>
   value ? String(value).slice(0, 10) : null;
 
@@ -675,6 +696,9 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the periodAccountCopy type.
+*/
 const periodAccountCopy = (chitType: 'Daily' | 'Weekly') =>
   asyncHandler(async (request, response) => {
     const branchId = intOrNull(request.query.branchId);
@@ -798,6 +822,9 @@ const periodAccountCopy = (chitType: 'Daily' | 'Weekly') =>
 router.get('/daily-member-account-copy', periodAccountCopy('Daily'));
 router.get('/weekly-member-account-copy', periodAccountCopy('Weekly'));
 
+/*
+ * This function is used to define the applyDateRange type.
+*/
 const applyDateRange = (
   where: string,
   params: Array<string | number>,
@@ -820,6 +847,9 @@ const applyDateRange = (
   return { where, params };
 };
 
+/*
+ * This function is used to define the applyGroupChoice type.
+*/
 const applyGroupChoice = (where: string, groupChoice: string | null) => {
   if (groupChoice === 'Running') {
     return `${where} AND g.group_status IN ('Running', 'Active', 'Open')`;

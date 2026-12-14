@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the area routes for the areas.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,19 +14,31 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the AreaStatus type.
+*/
 type AreaStatus = 'Active' | 'Inactive';
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the parseStatus type.
+*/
 const parseStatus = (value: unknown, fallback: AreaStatus = 'Active'): AreaStatus => {
   const normalized = String(value ?? '')
     .trim()
@@ -30,6 +48,9 @@ const parseStatus = (value: unknown, fallback: AreaStatus = 'Active'): AreaStatu
   return fallback;
 };
 
+/*
+ * This function is used to define the mapArea type.
+*/
 const mapArea = (row: RowDataPacket) => ({
   areaId: Number(row.area_id),
   areaCode: row.area_code,

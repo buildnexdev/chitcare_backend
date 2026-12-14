@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the agent routes for the agents.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -16,31 +22,49 @@ import {
 
 const router = Router();
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the dateOrNull type.
+*/
 const dateOrNull = (value: unknown) => emptyToNull(value);
 
+/*
+ * This function is used to define the boolToTiny type.
+*/
 const boolToTiny = (value: unknown, fallback = false) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === false || value === 0 || value === '0' || value === 'false') return 0;
   return 1;
 };
 
+/*
+ * This function is used to define the toIdArray type.
+*/
 const toIdArray = (value: unknown): number[] => {
   if (!Array.isArray(value)) return [];
   return value
@@ -48,6 +72,9 @@ const toIdArray = (value: unknown): number[] => {
     .filter((item) => Number.isInteger(item) && item > 0);
 };
 
+/*
+ * This function is used to define the generateAgentCode type.
+*/
 const generateAgentCode = async (connection: PoolConnection) => {
   const year = new Date().getFullYear();
   const [rows] = await connection.query<RowDataPacket[]>(
@@ -58,6 +85,9 @@ const generateAgentCode = async (connection: PoolConnection) => {
   return `AG-${year}-${String(next).padStart(4, '0')}`;
 };
 
+/*
+ * This function is used to define the writeStatusHistory type.
+*/
 const writeStatusHistory = async (
   connection: PoolConnection,
   agentId: number,
@@ -77,6 +107,9 @@ const writeStatusHistory = async (
 const META_START = '---AGENT_META---';
 const META_END = '---END_AGENT_META---';
 
+/*
+ * This function is used to define the parseAgentMeta type.
+*/
 const parseAgentMeta = (remarks: unknown) => {
   const raw = typeof remarks === 'string' ? remarks : '';
   const start = raw.indexOf(META_START);
@@ -89,6 +122,9 @@ const parseAgentMeta = (remarks: unknown) => {
   }
 };
 
+/*
+ * This function is used to define the activityFromMeta type.
+*/
 const activityFromMeta = (meta: Record<string, unknown>) => {
   const flags: string[] = [];
   if (meta.introducedAsMember) flags.push('M');
@@ -99,6 +135,9 @@ const activityFromMeta = (meta: Record<string, unknown>) => {
   return flags.join(', ') || 'A';
 };
 
+/*
+ * This function is used to define the mapListRow type.
+*/
 const mapListRow = (row: RowDataPacket) => {
   const meta = parseAgentMeta(row.remarks);
   return {
@@ -127,6 +166,9 @@ const mapListRow = (row: RowDataPacket) => {
   };
 };
 
+/*
+ * This function is used to define the upsertChildren type.
+*/
 const upsertChildren = async (
   connection: PoolConnection,
   agentId: number,

@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the self chit routes for the self chits.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../database/db';
@@ -9,22 +15,34 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 const router = Router();
 router.use(requireAuthentication);
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the addressLines type.
+*/
 const addressLines = (row: RowDataPacket) =>
   [row.address_line1, row.address_line2, row.city, row.district, row.state, row.pincode]
     .filter(Boolean)
     .join(', ');
 
+/*
+ * This function is used to define the mapPerson type.
+*/
 const mapPerson = (row: RowDataPacket) => ({
   memberId: Number(row.member_id),
   memberCode: row.member_code ?? null,
@@ -35,6 +53,9 @@ const mapPerson = (row: RowDataPacket) => ({
   addressText: addressLines(row) || null,
 });
 
+/*
+ * This function is used to define the mapListRow type.
+*/
 const mapListRow = (row: RowDataPacket, persons: ReturnType<typeof mapPerson>[]) => ({
   selfChitId: Number(row.self_chit_id),
   branchId: Number(row.branch_id),
@@ -52,6 +73,9 @@ const mapListRow = (row: RowDataPacket, persons: ReturnType<typeof mapPerson>[])
   updatedAt: row.updated_at ?? null,
 });
 
+/*
+ * This function is used to define the loadPersons type.
+*/
 const loadPersons = async (connection: PoolConnection | typeof pool, selfChitId: number) => {
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT scm.member_id, scm.sort_order,
@@ -73,6 +97,9 @@ const loadPersons = async (connection: PoolConnection | typeof pool, selfChitId:
   return rows.map(mapPerson);
 };
 
+/*
+ * This function is used to define the loadHeader type.
+*/
 const loadHeader = async (connection: PoolConnection, selfChitId: number) => {
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT sc.self_chit_id, sc.branch_id, sc.primary_member_id, sc.status, sc.remarks,
@@ -96,6 +123,9 @@ const loadHeader = async (connection: PoolConnection, selfChitId: number) => {
   return rows[0] ?? null;
 };
 
+/*
+ * This function is used to define the replaceMembers type.
+*/
 const replaceMembers = async (
   connection: PoolConnection,
   selfChitId: number,
@@ -110,6 +140,9 @@ const replaceMembers = async (
   }
 };
 
+/*
+ * This function is used to define the validateMembers type.
+*/
 const validateMembers = async (connection: PoolConnection, memberIds: number[]) => {
   if (!memberIds.length) {
     throw AppError.invalid('Add at least one subscriber to the self chit.');

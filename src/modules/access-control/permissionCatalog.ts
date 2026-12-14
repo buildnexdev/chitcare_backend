@@ -1,23 +1,41 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the permission catalog for the access control.
+ */
 import catalogJson from './permissionCatalog.generated.json';
 
+/*
+ * This function is used to define the PermissionCatalogPage type.
+*/
 export type PermissionCatalogPage = {
   pageKey: string;
   pageName: string;
   path?: string;
 };
 
+/*
+ * This function is used to define the PermissionCatalogSubModule type.
+*/
 export type PermissionCatalogSubModule = {
   subModuleKey: string;
   subModuleName: string;
   pages: PermissionCatalogPage[];
 };
 
+/*
+ * This function is used to define the PermissionCatalogModule type.
+*/
 export type PermissionCatalogModule = {
   moduleKey: string;
   moduleName: string;
   subModules: PermissionCatalogSubModule[];
 };
 
+/*
+ * This function is used to define the PermissionActionSeed type.
+*/
 export type PermissionActionSeed = {
   actionKey: string;
   actionName: string;
@@ -25,6 +43,9 @@ export type PermissionActionSeed = {
 
 const REPORTISH = new Set(['reports', 'consolidation']);
 
+/*
+ * This function is used to define the defaultActionsForModule type.
+*/
 export const defaultActionsForModule = (moduleKey: string): PermissionActionSeed[] => {
   if (REPORTISH.has(moduleKey)) {
     return [
@@ -42,9 +63,15 @@ export const defaultActionsForModule = (moduleKey: string): PermissionActionSeed
   ];
 };
 
+/*
+ * This function is used to define the loadPermissionCatalog type.
+*/
 export const loadPermissionCatalog = (): PermissionCatalogModule[] =>
   catalogJson as PermissionCatalogModule[];
 
+/*
+ * This function is used to define the flattenPermissionSeedRows type.
+*/
 export const flattenPermissionSeedRows = () => {
   const catalog = loadPermissionCatalog();
   const rows: Array<[string, string, string, string, string, string, string, string, number]> = [];

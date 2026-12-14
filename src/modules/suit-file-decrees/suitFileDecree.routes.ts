@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the suit file decree routes for the suit file decrees.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,17 +14,26 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrZero type.
+*/
 const numOrZero = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
@@ -34,6 +49,9 @@ const awardFeeFields = [
   'advertisement',
 ] as const;
 
+/*
+ * This function is used to define the sumAwardFees type.
+*/
 const sumAwardFees = (body: Record<string, unknown>) => {
   let total = 0;
   for (const key of awardFeeFields) {
@@ -42,6 +60,9 @@ const sumAwardFees = (body: Record<string, unknown>) => {
   return Math.round(total * 100) / 100;
 };
 
+/*
+ * This function is used to define the daysBetween type.
+*/
 const daysBetween = (fromDate: string | null, toDate: string | null) => {
   if (!fromDate || !toDate) return 0;
   const from = new Date(fromDate);
@@ -51,6 +72,9 @@ const daysBetween = (fromDate: string | null, toDate: string | null) => {
   return diff >= 0 ? diff : 0;
 };
 
+/*
+ * This function is used to define the computeDecreeFields type.
+*/
 const computeDecreeFields = (body: Record<string, unknown>) => {
   const decreeAmount = numOrZero(body.decreeAmount);
   const interestBefore = numOrZero(body.interestBefore);
@@ -74,6 +98,9 @@ const computeDecreeFields = (body: Record<string, unknown>) => {
   return { decreeCost, interestAmount, claimAmount, noOfDays };
 };
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   decreeId: Number(row.decree_id),
   branchId: Number(row.branch_id),

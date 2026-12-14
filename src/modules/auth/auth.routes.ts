@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the auth routes.
+ */
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import type { RowDataPacket } from 'mysql2/promise';
@@ -6,8 +12,10 @@ import {
   createRefreshToken,
   getExpiryDate,
   requireAuthentication,
+  resolveAccessScope,
   verifyRefreshToken,
 } from '../../middlewares/auth';
+import { checkScopeAssignment, runWithScope } from '../../shared/accessScope/scopeContext';
 import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
@@ -53,10 +61,16 @@ router.post(
          u.branchID,
          u.employeeCode,
          u.employeePhoto,
+         u.companyId,
+         u.isAdmin,
+         b.companyId AS branchCompanyId,
+         cs.company_setting_id AS companyFound,
          p.PasswordHash
        FROM tblUser u
        INNER JOIN tblUserPassword p
          ON p.UserId = u.UserId AND p.IsCurrent = 1
+       LEFT JOIN tblBranch b ON b.branchID = u.branchID
+       LEFT JOIN tblCompanySettings cs ON cs.company_setting_id = u.companyId
        WHERE u.UserName = ? OR u.Email = ? OR u.PhoneNumber = ?
        LIMIT 1`,
       [identifier, identifier, identifier]
@@ -83,6 +97,10 @@ router.post(
       branchID: number | null;
       employeeCode: string | null;
       employeePhoto: string | null;
+      companyId: number | null;
+      isAdmin: number | boolean | null;
+      branchCompanyId: number | null;
+      companyFound: number | null;
       PasswordHash: string;
     };
 
@@ -136,11 +154,30 @@ router.post(
       );
     }
 
-    const branchId = user.branchID == null ? null : Number(user.branchID);
+    // Company / branch access rules (tblUser.isAdmin, companyId, branchID)
+    const scope = resolveAccessScope(user);
+    const scopeProblem =
+      checkScopeAssignment({ ...scope, companyFound: user.companyFound != null }) ??
+      (!scope.isAdmin && Number(user.branchCompanyId ?? 0) !== scope.companyId
+        ? 'Login not allowed: the assigned branch does not belong to the assigned company.'
+        : null);
+    if (scopeProblem) {
+      await pool.query(
+        `INSERT INTO tblLoginHistory
+           (user_id, user_name, employee_code, branch_id, login_status, failure_reason, ip_address, browser, device)
+         VALUES (?, ?, ?, ?, 'Failed', ?, ?, ?, ?)`,
+        [user.UserId, user.UserName, user.employeeCode, user.branchID, scopeProblem.slice(0, 250), ipAddress, browser, device]
+      );
+      throw AppError.forbidden(scopeProblem);
+    }
+
+    const branchId = scope.branchId;
     const token = createAccessToken({
       userId: user.UserId,
       role: user.Role,
       branchId,
+      isAdmin: scope.isAdmin,
+      companyId: scope.companyId,
     });
     const refreshToken = createRefreshToken(user.UserId);
     const expiresAt = getExpiryDate(jwtConfig.accessExpiresIn);
@@ -159,6 +196,7 @@ router.post(
       [user.UserId, refreshToken, refreshExpiresAt]
     );
 
+    await runWithScope({ userId: user.UserId, ...scope }, async () => {
     await pool.query(
       `INSERT INTO tblLoginHistory
          (user_id, user_name, employee_code, branch_id, login_status, ip_address, browser, device)
@@ -171,6 +209,7 @@ router.post(
        VALUES (?, ?, 'User Management', 'Login', 'Login', ?, ?, ?)`,
       [user.UserId, user.UserName, String(user.UserId), branchId, ipAddress]
     );
+    });
 
     sendSuccess(
       response,
@@ -190,6 +229,8 @@ router.post(
           branchId,
           employeeCode: user.employeeCode,
           employeePhoto: user.employeePhoto,
+          isAdmin: scope.isAdmin,
+          companyId: scope.companyId,
         },
       },
       'Login successful'
@@ -232,9 +273,12 @@ router.post(
     }
 
     const [userRows] = await pool.query<RowDataPacket[]>(
-      `SELECT UserId, UserName, Email, FullName, PhoneNumber, Role, IsActive, branchID
-       FROM tblUser
-       WHERE UserId = ?`,
+      `SELECT u.UserId, u.UserName, u.Email, u.FullName, u.PhoneNumber, u.Role, u.IsActive, u.branchID,
+              u.companyId, u.isAdmin, b.companyId AS branchCompanyId, cs.company_setting_id AS companyFound
+       FROM tblUser u
+       LEFT JOIN tblBranch b ON b.branchID = u.branchID
+       LEFT JOIN tblCompanySettings cs ON cs.company_setting_id = u.companyId
+       WHERE u.UserId = ?`,
       [decoded.userId]
     );
 
@@ -248,11 +292,24 @@ router.post(
           Role: string;
           IsActive: number | boolean;
           branchID: number | null;
+          companyId: number | null;
+          isAdmin: number | boolean | null;
+          branchCompanyId: number | null;
+          companyFound: number | null;
         }
       | undefined;
 
     if (!user || !user.IsActive) {
       throw AppError.unauthorized('Your account is no longer active.');
+    }
+    const scope = resolveAccessScope(user);
+    const scopeProblem =
+      checkScopeAssignment({ ...scope, companyFound: user.companyFound != null }) ??
+      (!scope.isAdmin && Number(user.branchCompanyId ?? 0) !== scope.companyId
+        ? 'Login not allowed: the assigned branch does not belong to the assigned company.'
+        : null);
+    if (scopeProblem) {
+      throw AppError.forbidden(scopeProblem);
     }
 
     // Rotate refresh token
@@ -261,11 +318,13 @@ router.post(
       refreshToken,
     ]);
 
-    const branchId = user.branchID == null ? null : Number(user.branchID);
+    const branchId = scope.branchId;
     const token = createAccessToken({
       userId: user.UserId,
       role: user.Role,
       branchId,
+      isAdmin: scope.isAdmin,
+      companyId: scope.companyId,
     });
     const nextRefreshToken = createRefreshToken(user.UserId);
     const expiresAt = getExpiryDate(jwtConfig.accessExpiresIn);
@@ -296,6 +355,8 @@ router.post(
           phoneNumber: user.PhoneNumber,
           role: user.Role,
           branchId,
+          isAdmin: scope.isAdmin,
+          companyId: scope.companyId,
         },
       },
       'Token refreshed'

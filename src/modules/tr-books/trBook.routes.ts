@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the tr book routes for the tr books.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -20,29 +26,44 @@ const TR_BOOK_TYPES = [
 const NUMBER_RESET_FREQUENCIES = ['Never', 'Financial Year', 'Monthly', 'Daily'] as const;
 const COMPANIES = ['Chit Care'] as const;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrNull type.
+*/
 const numOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
 
+/*
+ * This function is used to define the boolToTiny type.
+*/
 const boolToTiny = (value: unknown, fallback = false) => {
   if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
   if (value === false || value === 0 || value === '0' || value === 'false') return 0;
   return 1;
 };
 
+/*
+ * This function is used to define the toIdArray type.
+*/
 const toIdArray = (value: unknown): number[] => {
   if (!Array.isArray(value)) return [];
   return value
@@ -50,6 +71,9 @@ const toIdArray = (value: unknown): number[] => {
     .filter((item) => Number.isInteger(item) && item > 0);
 };
 
+/*
+ * This function is used to define the generateTrBookCode type.
+*/
 const generateTrBookCode = async (connection: PoolConnection) => {
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total FROM tblTRBook`
@@ -58,6 +82,9 @@ const generateTrBookCode = async (connection: PoolConnection) => {
   return `TRB${String(next).padStart(3, '0')}`;
 };
 
+/*
+ * This function is used to define the writeStatusHistory type.
+*/
 const writeStatusHistory = async (
   connection: PoolConnection,
   trBookId: number,
@@ -75,9 +102,15 @@ const writeStatusHistory = async (
   );
 };
 
+/*
+ * This function is used to define the staffNameExpr type.
+*/
 const staffNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.FullName), ''), NULLIF(TRIM(CONCAT(COALESCE(${alias}.firstName, ''), ' ', COALESCE(${alias}.lastName, ''))), ''), CONCAT('User #', ${alias}.UserId))`;
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   trBookId: Number(row.tr_book_id),
   trBookCode: row.tr_book_code,
@@ -180,6 +213,9 @@ const detailJoins = `
   LEFT JOIN tblBank bk ON bk.bank_id = tb.linked_bank_id
 `;
 
+/*
+ * This function is used to define the upsertAccessMappings type.
+*/
 const upsertAccessMappings = async (
   connection: PoolConnection,
   trBookId: number,
@@ -203,6 +239,9 @@ const upsertAccessMappings = async (
   }
 };
 
+/*
+ * This function is used to define the assertLedgerRules type.
+*/
 const assertLedgerRules = async (
   connection: PoolConnection,
   input: {
@@ -281,6 +320,9 @@ const assertLedgerRules = async (
   };
 };
 
+/*
+ * This function is used to define the validatePayload type.
+*/
 const validatePayload = (body: Record<string, unknown>) => {
   const trBookName = emptyToNull(body.trBookName);
   const trBookType = emptyToNull(body.trBookType);

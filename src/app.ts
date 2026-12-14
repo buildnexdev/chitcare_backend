@@ -1,8 +1,9 @@
-/* 
-  AUTHOR : Buildnexdev Team
-  DATE : 13/12/2026
-  DESCRIPTION : This file is used to create the app for the HR modules.
-*/
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file is used to create the app for the HR modules.
+ */
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
@@ -105,8 +106,10 @@ import hrReportRoutes from './modules/hr/hrReports.routes';
 import guarantorRoutes from './modules/guarantors/guarantor.routes';
 import memberRoutes from './modules/members/member.routes';
 import dashboardRoutes from './modules/dashboard/dashboard.routes';
+import dashboardOverviewRoutes from './modules/dashboard/dashboardOverview.routes';
 import roleRoutes from './modules/roles/role.routes';
 import routeRoutes from './modules/routes/route.routes';
+import { createApiSecurity } from './shared/apiSecurity/middleware';
 import { ApiStatus } from './shared/apiStatus';
 import { sendSuccess } from './shared/apiResponse';
 
@@ -123,6 +126,8 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json({ limit: '50mb' }));
 app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
+/* Encrypted request payloads (<ApiName>Token) and signed responses (statusCode + JWT). */
+app.use('/api', createApiSecurity(app));
 
 app.get('/', (_request, response) => {
   sendSuccess(response, {
@@ -243,6 +248,7 @@ app.use('/api/designations', designationRoutes);
 app.use('/api/areas', areaRoutes);
 app.use('/api/routes', routeRoutes);
 app.use('/api/members', memberRoutes);
+app.use('/api/dashboard', dashboardOverviewRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/chit-groups', chitGroupRoutes);
 app.use('/api/pso', psoRoutes);

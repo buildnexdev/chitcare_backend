@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the error handler for the middlewares.
+ */
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../shared/AppError';
 import { ApiStatus } from '../shared/apiStatus';
@@ -9,10 +15,16 @@ export const asyncHandler =
     Promise.resolve(handler(request, response, next)).catch(next);
   };
 
+/*
+ * This function is used to define the notFoundHandler type.
+*/
 export const notFoundHandler = (_request: Request, _response: Response, next: NextFunction) => {
   next(AppError.notFound('API endpoint not found.'));
 };
 
+/*
+ * This function is used to define the errorHandler type.
+*/
 export const errorHandler = (
   error: unknown,
   _request: Request,

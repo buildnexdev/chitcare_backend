@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the outstanding report routes for the outstanding reports.
+ */
 import { Router } from 'express';
 import type { RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,18 +14,27 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? n : null;
 };
 
+/*
+ * This function is used to define the strOrNull type.
+*/
 const strOrNull = (value: unknown) => {
   if (value === undefined || value === null) return null;
   const text = String(value).trim();
   return text ? text : null;
 };
 
+/*
+ * This function is used to define the dateOrNull type.
+*/
 const dateOrNull = (value: unknown) => {
   const text = strOrNull(value);
   if (!text) return null;
@@ -29,9 +44,19 @@ const dateOrNull = (value: unknown) => {
   return null;
 };
 
+/*
+ * This function is used to define the num type.
+*/
 const num = (value: unknown) => Number(value ?? 0);
+
+/*
+ * This function is used to define the isoDate type.
+*/
 const isoDate = (value: unknown) => (value ? String(value).slice(0, 10) : null);
 
+/*
+ * This function is used to define the monthLabel type.
+*/
 const monthLabel = (year: number, month: number) => {
   const names = [
     'Jan',
@@ -50,6 +75,9 @@ const monthLabel = (year: number, month: number) => {
   return `${names[month - 1]} ${year}`;
 };
 
+/*
+ * This function is used to define the shiftMonth type.
+*/
 const shiftMonth = (year: number, month: number, delta: number) => {
   const d = new Date(year, month - 1 + delta, 1);
   return { year: d.getFullYear(), month: d.getMonth() + 1 };
@@ -160,6 +188,9 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the OutstandingMember type.
+*/
 type OutstandingMember = {
   groupMemberId: number;
   groupId: number;
@@ -186,6 +217,9 @@ type OutstandingMember = {
   installments: number;
 };
 
+/*
+ * This function is used to define the loadOutstandingMembers type.
+*/
 const loadOutstandingMembers = async (args: {
   branchId: number;
   asOnDate: string;
@@ -322,6 +356,9 @@ const loadOutstandingMembers = async (args: {
   return members;
 };
 
+/*
+ * This function is used to define the monthHeadersFor type.
+*/
 const monthHeadersFor = (asOnDate: string) => {
   const asOn = new Date(asOnDate);
   const m0 = { year: asOn.getFullYear(), month: asOn.getMonth() + 1 };
@@ -339,6 +376,9 @@ const monthHeadersFor = (asOnDate: string) => {
   };
 };
 
+/*
+ * This function is used to define the mapMonthWiseRow type.
+*/
 const mapMonthWiseRow = (
   member: OutstandingMember,
   asOnDate: string,
@@ -389,6 +429,9 @@ const mapMonthWiseRow = (
   };
 };
 
+/*
+ * This function is used to define the sumMonthRows type.
+*/
 const sumMonthRows = (
   rows: Array<{
     prevDue: number;
@@ -413,6 +456,9 @@ const sumMonthRows = (
     { prevDue: 0, month1: 0, month2: 0, month3: 0, lessAtCr: 0, netDue: 0, penalty: 0 }
   );
 
+/*
+ * This function is used to define the runningInstForDate type.
+*/
 const runningInstForDate = (commencement: string | null, asOnDate: string, duration: number) => {
   if (!commencement) return 1;
   const start = new Date(commencement);
@@ -422,6 +468,9 @@ const runningInstForDate = (commencement: string | null, asOnDate: string, durat
   return Math.max(1, Math.min(duration || months, months));
 };
 
+/*
+ * This function is used to define the buildMonthDue type.
+*/
 const buildMonthDue = (
   member: OutstandingMember,
   year: number,

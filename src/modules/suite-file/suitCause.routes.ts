@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the suit cause routes for the suite file.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,11 +14,17 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the parseStatus type.
+*/
 const parseStatus = (value: unknown, fallback = 'Active') => {
   const normalized = String(value ?? '')
     .trim()
@@ -22,6 +34,9 @@ const parseStatus = (value: unknown, fallback = 'Active') => {
   return fallback;
 };
 
+/*
+ * This function is used to define the generateSuitCauseCode type.
+*/
 const generateSuitCauseCode = async (connection: PoolConnection) => {
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total FROM tblSuitCause`
@@ -30,6 +45,9 @@ const generateSuitCauseCode = async (connection: PoolConnection) => {
   return `SC${String(next).padStart(3, '0')}`;
 };
 
+/*
+ * This function is used to define the assertSuitCauseNameUnique type.
+*/
 const assertSuitCauseNameUnique = async (suitCauseName: string, excludeId?: number) => {
   const params: Array<string | number> = [suitCauseName.toLowerCase()];
   let sql = `SELECT suit_cause_id FROM tblSuitCause WHERE LOWER(TRIM(suit_cause_name)) = ?`;
@@ -43,6 +61,9 @@ const assertSuitCauseNameUnique = async (suitCauseName: string, excludeId?: numb
   }
 };
 
+/*
+ * This function is used to define the mapSuitCause type.
+*/
 const mapSuitCause = (row: RowDataPacket) => ({
   suitCauseId: Number(row.suit_cause_id),
   suitCauseCode: row.suit_cause_code,

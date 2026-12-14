@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the suit file receipt routes for the suit file receipts.
+ */
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -12,30 +18,48 @@ const router = Router();
 const RECEIPT_MODES = ['Cash', 'DD/Cheque', 'RTGS/NEFT', 'Transfer', 'Adjustment'] as const;
 const CHEQUE_MODES = new Set(['DD/Cheque', 'RTGS/NEFT']);
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrZero type.
+*/
 const numOrZero = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
 };
 
+/*
+ * This function is used to define the bool01 type.
+*/
 const bool01 = (value: unknown) => {
   if (value === true || value === 1 || value === '1' || value === 'true') return 1;
   return 0;
 };
 
+/*
+ * This function is used to define the round2 type.
+*/
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/*
+ * This function is used to define the mapRow type.
+*/
 const mapRow = (row: RowDataPacket) => ({
   receiptId: Number(row.receipt_id),
   branchId: Number(row.branch_id),
@@ -96,6 +120,9 @@ const SELECT_SQL = `
   LEFT JOIN tblChitGroup g ON g.group_id = r.group_id
 `;
 
+/*
+ * This function is used to define the buildMemberFinancePreview type.
+*/
 async function buildMemberFinancePreview(groupMemberId: number) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT gm.group_member_id, gm.group_id, gm.member_id, gm.ticket_number,
@@ -140,6 +167,9 @@ async function buildMemberFinancePreview(groupMemberId: number) {
   };
 }
 
+/*
+ * This function is used to define the resolveGroupMemberId type.
+*/
 async function resolveGroupMemberId(groupId: number, ticketNumber: string) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT group_member_id FROM tblChitGroupMember
@@ -150,6 +180,9 @@ async function resolveGroupMemberId(groupId: number, ticketNumber: string) {
   return rows[0] ? Number(rows[0].group_member_id) : null;
 }
 
+/*
+ * This function is used to define the fetchSettlementAmount type.
+*/
 async function fetchSettlementAmount(suitFileId: number | null) {
   if (!suitFileId) return null;
   try {
@@ -306,6 +339,9 @@ router.get(
   })
 );
 
+/*
+ * This function is used to define the receiptInsertParams type.
+*/
 function receiptInsertParams(body: Record<string, unknown>) {
   const charge1 = numOrZero(body.charge1Amount);
   const charge2 = numOrZero(body.charge2Amount);

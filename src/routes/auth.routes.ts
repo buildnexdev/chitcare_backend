@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the auth routes.
+ */
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import type { RowDataPacket } from 'mysql2/promise';
@@ -92,6 +98,8 @@ router.post('/login', async (request, response) => {
       role: user.Role,
       email: user.Email,
       branchId: null,
+      isAdmin: false,
+      companyId: 0,
     };
 
     const token = createAccessToken(authUser);

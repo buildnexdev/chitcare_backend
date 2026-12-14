@@ -1,3 +1,9 @@
+/**
+ * @author Buildnexdev <buildnexdev.in>
+ * @version 0.0.1
+ * @since 14/12/2026
+ * @description This file contains the agent commission bill routes for the agent commission bills.
+ */
 import { Router } from 'express';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -8,34 +14,55 @@ import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 
 const router = Router();
 
+/*
+ * This function is used to define the memberNameExpr type.
+*/
 const memberNameExpr = (alias: string) =>
   `COALESCE(NULLIF(TRIM(${alias}.member_name), ''), CONCAT('Member #', ${alias}.member_id))`;
 
+/*
+ * This function is used to define the emptyToNull type.
+*/
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
 };
 
+/*
+ * This function is used to define the intOrNull type.
+*/
 const intOrNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) ? n : null;
 };
 
+/*
+ * This function is used to define the numOrZero type.
+*/
 const numOrZero = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
 };
 
+/*
+ * This function is used to define the bool01 type.
+*/
 const bool01 = (value: unknown) => {
   if (value === true || value === 1 || value === '1' || value === 'true') return 1;
   return 0;
 };
 
+/*
+ * This function is used to define the isStaffAgent type.
+*/
 const isStaffAgent = (remarks: string | null | undefined) =>
   Boolean(remarks && remarks.includes('"introducedAsStaff":true'));
 
+/*
+ * This function is used to define the LineInput type.
+*/
 type LineInput = {
   selected: number;
   groupId: number | null;
@@ -52,6 +79,9 @@ type LineInput = {
   tdsAmount: number;
 };
 
+/*
+ * This function is used to define the normalizeLines type.
+*/
 const normalizeLines = (value: unknown): LineInput[] => {
   if (!Array.isArray(value)) return [];
   return value
@@ -80,6 +110,9 @@ const normalizeLines = (value: unknown): LineInput[] => {
     .filter((row): row is LineInput => row !== null);
 };
 
+/*
+ * This function is used to define the sumSelectedLines type.
+*/
 const sumSelectedLines = (lines: LineInput[]) => {
   let totalBillAmount = 0;
   let tdsAmount = 0;
@@ -95,6 +128,9 @@ const sumSelectedLines = (lines: LineInput[]) => {
   };
 };
 
+/*
+ * This function is used to define the mapLineRow type.
+*/
 const mapLineRow = (row: RowDataPacket) => ({
   lineId: Number(row.line_id),
   billId: Number(row.bill_id),
@@ -122,6 +158,9 @@ const mapLineRow = (row: RowDataPacket) => ({
   tds: Number(row.tds_amount ?? 0),
 });
 
+/*
+ * This function is used to define the mapBillRow type.
+*/
 const mapBillRow = (row: RowDataPacket, lines: ReturnType<typeof mapLineRow>[]) => ({
   billId: Number(row.bill_id),
   branchId: Number(row.branch_id),
@@ -151,6 +190,9 @@ const HEADER_SELECT = `
   LEFT JOIN tblBranch br ON br.branchID = b.branch_id
 `;
 
+/*
+ * This function is used to define the loadLines type.
+*/
 const loadLines = async (connection: PoolConnection | typeof pool, billId: number) => {
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT * FROM tblAgentCommissionBillLine WHERE bill_id = ? ORDER BY line_id ASC`,
@@ -159,6 +201,9 @@ const loadLines = async (connection: PoolConnection | typeof pool, billId: numbe
   return rows.map(mapLineRow);
 };
 
+/*
+ * This function is used to define the replaceLines type.
+*/
 const replaceLines = async (
   connection: PoolConnection,
   billId: number,
@@ -191,6 +236,9 @@ const replaceLines = async (
   }
 };
 
+/*
+ * This function is used to define the nextVoucherNo type.
+*/
 async function nextVoucherNo(branchId: number, series: string) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COALESCE(MAX(voucher_no), 0) + 1 AS next_no
@@ -200,8 +248,14 @@ async function nextVoucherNo(branchId: number, series: string) {
   return Number(rows[0]?.next_no ?? 1);
 }
 
+/*
+ * This function is used to define the roundMoney type.
+*/
 const roundMoney = (value: number) => Math.round(value * 100) / 100;
 
+/*
+ * This function is used to define the buildRetrieveLines type.
+*/
 async function buildRetrieveLines(
   branchId: number,
   agentId: number,
