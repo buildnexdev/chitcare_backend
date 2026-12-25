@@ -11,7 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
-import { nextBranchScopedCode } from '../../shared/branchCode';
+import { allocateUniqueCode, peekNextUniqueCode } from '../../shared/uniqueCode';
 import { encryptField, lastDigits, maskAadhaar, maskPan } from '../../shared/fieldEncryption';
 
 const router = Router();
@@ -61,15 +61,7 @@ const RELATIONSHIPS = [
 /*
  * This function is used to define the generateGuarantorCode type.
 */
-const generateGuarantorCode = async (connection: PoolConnection) => {
-  const year = new Date().getFullYear();
-  const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblGuarantor WHERE YEAR(created_at) = ?`,
-    [year]
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `GR-${year}-${String(next).padStart(4, '0')}`;
-};
+const generateGuarantorCode = async (connection: PoolConnection) => allocateUniqueCode('guarantor', connection);
 
 const META_START = '---GUARANTOR_META---';
 const META_END = '---END_GUARANTOR_META---';
@@ -328,8 +320,8 @@ router.get(
   asyncHandler(async (request, response) => {
     const branchId = intOrNull(request.query.branchId);
     if (!branchId) throw AppError.invalid('branchId is required.');
-    const { prefix, code } = await nextBranchScopedCode(branchId, 'tblGuarantor', 'guarantor_code');
-    sendSuccess(response, { prefix, guarantorCode: code });
+    const next = await peekNextUniqueCode('guarantor');
+    sendSuccess(response, { prefix: 'GR', guarantorCode: next.code });
   })
 );
 

@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -307,11 +308,11 @@ router.post(
   '/',
   asyncHandler(async (request, response) => {
     const body = request.body ?? {};
-    const branchCode = emptyToNull(body.branchCode);
+    const branchCode = emptyToNull(body.branchCode) ?? (await allocateUniqueCode('branch'));
     const branchName = emptyToNull(body.branchName);
 
-    if (!branchCode || !branchName) {
-      throw AppError.validation('Branch code and branch name are required.');
+    if (!branchName) {
+      throw AppError.validation('Branch name is required.');
     }
 
     const branchPincode = emptyToNull(body.branchPincode);

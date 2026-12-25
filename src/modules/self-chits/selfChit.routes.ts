@@ -11,6 +11,7 @@ import { requireAuthentication } from '../../middlewares/auth';
 import { asyncHandler } from '../../middlewares/errorHandler';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 router.use(requireAuthentication);
@@ -58,6 +59,7 @@ const mapPerson = (row: RowDataPacket) => ({
 */
 const mapListRow = (row: RowDataPacket, persons: ReturnType<typeof mapPerson>[]) => ({
   selfChitId: Number(row.self_chit_id),
+  selfChitCode: row.self_chit_code ?? null,
   branchId: Number(row.branch_id),
   branchName: row.branch_name ?? null,
   branchCode: row.branch_code ?? null,
@@ -102,7 +104,7 @@ const loadPersons = async (connection: PoolConnection | typeof pool, selfChitId:
 */
 const loadHeader = async (connection: PoolConnection, selfChitId: number) => {
   const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT sc.self_chit_id, sc.branch_id, sc.primary_member_id, sc.status, sc.remarks,
+    `SELECT sc.self_chit_id, sc.self_chit_code, sc.branch_id, sc.primary_member_id, sc.status, sc.remarks,
             sc.created_at, sc.updated_at,
             b.branchName AS branch_name, b.branchCode AS branch_code,
             m.member_code AS primary_member_code, m.member_name AS primary_member_name,
@@ -208,7 +210,7 @@ router.get(
     const total = Number(countRows[0]?.total ?? 0);
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT sc.self_chit_id, sc.branch_id, sc.primary_member_id, sc.status,
+      `SELECT sc.self_chit_id, sc.self_chit_code, sc.branch_id, sc.primary_member_id, sc.status,
               sc.created_at, sc.updated_at,
               b.branchName AS branch_name, b.branchCode AS branch_code,
               m.member_code AS primary_member_code, m.member_name AS primary_member_name,
@@ -294,10 +296,11 @@ router.post(
 
       await validateMembers(connection, memberIds);
 
+      const selfChitCode = await allocateUniqueCode('selfChit', connection);
       const [insertResult] = await connection.query<ResultSetHeader>(
-        `INSERT INTO tblSelfChit (branch_id, primary_member_id, status, remarks, created_by)
-         VALUES (?, ?, 'Active', ?, ?)`,
-        [branchId, primaryMemberId, remarks, request.user?.userId ?? null]
+        `INSERT INTO tblSelfChit (self_chit_code, branch_id, primary_member_id, status, remarks, created_by)
+         VALUES (?, ?, ?, 'Active', ?, ?)`,
+        [selfChitCode, branchId, primaryMemberId, remarks, request.user?.userId ?? null]
       );
       const selfChitId = Number(insertResult.insertId);
       await replaceMembers(connection, selfChitId, memberIds);

@@ -1,5 +1,22 @@
 [
   {
+    "moduleKey": "dashboard",
+    "moduleName": "Dashboard",
+    "subModules": [
+      {
+        "subModuleKey": "general",
+        "subModuleName": "General",
+        "pages": [
+          {
+            "pageKey": "dashboard-overview",
+            "pageName": "Overview",
+            "path": "/dashboard/overview"
+          }
+        ]
+      }
+    ]
+  },
+  {
     "moduleKey": "masters",
     "moduleName": "Masters",
     "subModules": [
@@ -79,13 +96,8 @@
         "subModuleName": "Guarantors",
         "pages": [
           {
-            "pageKey": "masters-guarantor-management-add",
-            "pageName": "Guarantors Registration",
-            "path": "/masters/guarantor-management/add"
-          },
-          {
             "pageKey": "masters-guarantor-management",
-            "pageName": "Guarantors Registration List",
+            "pageName": "Guarantors Registration",
             "path": "/masters/guarantor-management"
           }
         ]
@@ -95,13 +107,8 @@
         "subModuleName": "Agent",
         "pages": [
           {
-            "pageKey": "masters-agent-management-add",
-            "pageName": "Agent Registration",
-            "path": "/masters/agent-management/add"
-          },
-          {
             "pageKey": "masters-agent-management",
-            "pageName": "Agent Registration List",
+            "pageName": "Agents Registration",
             "path": "/masters/agent-management"
           },
           {
@@ -116,73 +123,38 @@
         "subModuleName": "Accounts",
         "pages": [
           {
-            "pageKey": "masters-account-groups-add",
-            "pageName": "Account Group",
-            "path": "/masters/account-groups/add"
-          },
-          {
             "pageKey": "masters-account-groups",
-            "pageName": "Account Group List",
+            "pageName": "Account Group",
             "path": "/masters/account-groups"
           },
           {
-            "pageKey": "masters-accounts-add",
-            "pageName": "Account",
-            "path": "/masters/accounts/add"
-          },
-          {
             "pageKey": "masters-accounts",
-            "pageName": "Account List",
+            "pageName": "Account",
             "path": "/masters/accounts"
           },
           {
-            "pageKey": "masters-cost-categories-add",
-            "pageName": "Cost Category Entry",
-            "path": "/masters/cost-categories/add"
-          },
-          {
             "pageKey": "masters-cost-categories",
-            "pageName": "Cost Category Entry List",
+            "pageName": "Cost Category",
             "path": "/masters/cost-categories"
           },
           {
-            "pageKey": "masters-cost-centers-add",
-            "pageName": "Cost Center",
-            "path": "/masters/cost-centers/add"
-          },
-          {
             "pageKey": "masters-cost-centers",
-            "pageName": "Cost Center List",
+            "pageName": "Cost Center",
             "path": "/masters/cost-centers"
           },
           {
-            "pageKey": "masters-standard-narrations-add",
-            "pageName": "Standard Narration",
-            "path": "/masters/standard-narrations/add"
-          },
-          {
             "pageKey": "masters-standard-narrations",
-            "pageName": "Standard Narration List",
+            "pageName": "Standard Narration",
             "path": "/masters/standard-narrations"
           },
           {
-            "pageKey": "masters-transaction-types-add",
-            "pageName": "Transaction Type",
-            "path": "/masters/transaction-types/add"
-          },
-          {
             "pageKey": "masters-transaction-types",
-            "pageName": "Transactions Types List",
+            "pageName": "Transaction Type",
             "path": "/masters/transaction-types"
           },
           {
-            "pageKey": "masters-account-budgets-add",
-            "pageName": "Account Budget",
-            "path": "/masters/account-budgets/add"
-          },
-          {
             "pageKey": "masters-account-budgets",
-            "pageName": "Account Budget List",
+            "pageName": "Account Budget",
             "path": "/masters/account-budgets"
           },
           {
@@ -197,33 +169,18 @@
         "subModuleName": "Staff",
         "pages": [
           {
-            "pageKey": "masters-staffpage-new",
-            "pageName": "Staff Creation",
-            "path": "/masters/staffpage/new"
-          },
-          {
             "pageKey": "masters-staffpage",
-            "pageName": "Staff Creation Entry List",
+            "pageName": "Staff Management",
             "path": "/masters/staffpage"
           },
           {
-            "pageKey": "masters-tr-book-entries-new",
-            "pageName": "TR Book Entry",
-            "path": "/masters/tr-book-entries/new"
-          },
-          {
             "pageKey": "masters-tr-book-entries",
-            "pageName": "TR Book Entry List",
+            "pageName": "TR Book Register",
             "path": "/masters/tr-book-entries"
           },
           {
-            "pageKey": "masters-tr-book-issues-new",
-            "pageName": "TR Book Issue",
-            "path": "/masters/tr-book-issues/new"
-          },
-          {
             "pageKey": "masters-tr-book-issues",
-            "pageName": "TR Book Issue List",
+            "pageName": "TR Book Allotment",
             "path": "/masters/tr-book-issues"
           }
         ]
@@ -233,130 +190,29 @@
         "subModuleName": "Suite File",
         "pages": [
           {
-            "pageKey": "suite-file-masters-courts-add",
-            "pageName": "Court Entry",
-            "path": "/suite-file-masters/courts/add"
-          },
-          {
             "pageKey": "suite-file-masters-courts",
-            "pageName": "Court Entry List",
+            "pageName": "Courts",
             "path": "/suite-file-masters/courts"
           },
           {
-            "pageKey": "suite-file-masters-advocates-add",
-            "pageName": "Advocate Entry",
-            "path": "/suite-file-masters/advocates/add"
-          },
-          {
             "pageKey": "suite-file-masters-advocates",
-            "pageName": "Advocate Entry List",
+            "pageName": "Advocates",
             "path": "/suite-file-masters/advocates"
           },
           {
-            "pageKey": "suite-file-masters-suit-causes-add",
-            "pageName": "Suite Cause Entry",
-            "path": "/suite-file-masters/suit-causes/add"
-          },
-          {
             "pageKey": "suite-file-masters-suit-causes",
-            "pageName": "Suite Cause Entry List",
+            "pageName": "Suit Causes",
             "path": "/suite-file-masters/suit-causes"
           },
           {
-            "pageKey": "suite-file-masters-legal-handovers-add",
-            "pageName": "Hand Over To Legal Department Entry",
-            "path": "/suite-file-masters/legal-handovers/add"
-          },
-          {
             "pageKey": "suite-file-masters-legal-handovers",
-            "pageName": "Hand Over To Legal Department Entry List",
+            "pageName": "Hand Over To Legal Department",
             "path": "/suite-file-masters/legal-handovers"
           },
           {
-            "pageKey": "suite-file-masters-suit-files-add",
-            "pageName": "Suite File Info Entry",
-            "path": "/suite-file-masters/suit-files/add"
-          },
-          {
             "pageKey": "suite-file-masters-suit-files",
-            "pageName": "Suite File Entry Info List",
+            "pageName": "Suit File Info",
             "path": "/suite-file-masters/suit-files"
-          }
-        ]
-      },
-      {
-        "subModuleKey": "places",
-        "subModuleName": "Places",
-        "pages": [
-          {
-            "pageKey": "places-countries-add",
-            "pageName": "New Country Creation Entry",
-            "path": "/places/countries/add"
-          },
-          {
-            "pageKey": "places-countries",
-            "pageName": "New Country Creation Entry List",
-            "path": "/places/countries"
-          },
-          {
-            "pageKey": "places-states-add",
-            "pageName": "New State Creation Entry",
-            "path": "/places/states/add"
-          },
-          {
-            "pageKey": "places-states",
-            "pageName": "New State Creation Entry List",
-            "path": "/places/states"
-          },
-          {
-            "pageKey": "places-districts-add",
-            "pageName": "New District Creation Entry",
-            "path": "/places/districts/add"
-          },
-          {
-            "pageKey": "places-districts",
-            "pageName": "New District Creation Entry List",
-            "path": "/places/districts"
-          },
-          {
-            "pageKey": "places-cities-add",
-            "pageName": "New City Creation Entry",
-            "path": "/places/cities/add"
-          },
-          {
-            "pageKey": "places-cities",
-            "pageName": "New City Creation Entry List",
-            "path": "/places/cities"
-          },
-          {
-            "pageKey": "places-routes-add",
-            "pageName": "New Route Creation",
-            "path": "/places/routes/add"
-          },
-          {
-            "pageKey": "places-routes",
-            "pageName": "New Route Creation Entry List",
-            "path": "/places/routes"
-          },
-          {
-            "pageKey": "places-areas-add",
-            "pageName": "New Area Creation",
-            "path": "/places/areas/add"
-          },
-          {
-            "pageKey": "places-areas",
-            "pageName": "New Area Creation Entry List",
-            "path": "/places/areas"
-          },
-          {
-            "pageKey": "places-banks-add",
-            "pageName": "Bank Creation",
-            "path": "/places/banks/add"
-          },
-          {
-            "pageKey": "places-banks",
-            "pageName": "Bank List",
-            "path": "/places/banks"
           }
         ]
       },
@@ -365,13 +221,8 @@
         "subModuleName": "Banks",
         "pages": [
           {
-            "pageKey": "masters-banks-add",
-            "pageName": "Bank Entry",
-            "path": "/masters/banks/add"
-          },
-          {
             "pageKey": "masters-banks",
-            "pageName": "Bank Entry List",
+            "pageName": "Bank Accounts",
             "path": "/masters/banks"
           }
         ]
@@ -887,6 +738,16 @@
             "pageKey": "user-access-user-access-control",
             "pageName": "Role Permission Entry",
             "path": "/user-access/user-access-control"
+          },
+          {
+            "pageKey": "user-access-user-creation-add",
+            "pageName": "User Creation",
+            "path": "/user-access/user-creation/add"
+          },
+          {
+            "pageKey": "user-access-user-creation",
+            "pageName": "User Creation List",
+            "path": "/user-access/user-creation"
           }
         ]
       },
@@ -925,36 +786,6 @@
             "pageKey": "organization-branch-management",
             "pageName": "Branch Entry List",
             "path": "/organization/branch-management"
-          },
-          {
-            "pageKey": "settings-accounts-posting",
-            "pageName": "Accounts Posting",
-            "path": "/settings/accounts-posting"
-          },
-          {
-            "pageKey": "utilities-footers-footers-entry",
-            "pageName": "Footers Entry",
-            "path": "/utilities/footers/footers-entry"
-          },
-          {
-            "pageKey": "utilities-footers-footers-entry-list",
-            "pageName": "Footers Entry List",
-            "path": "/utilities/footers/footers-entry-list"
-          },
-          {
-            "pageKey": "settings-footer-configuration",
-            "pageName": "Configure Footers",
-            "path": "/settings/footer-configuration"
-          },
-          {
-            "pageKey": "utilities-wrong-postings",
-            "pageName": "Wrong Postings",
-            "path": "/utilities/wrong-postings"
-          },
-          {
-            "pageKey": "utilities-database-backup",
-            "pageName": "Database Backup",
-            "path": "/utilities/database-backup"
           },
           {
             "pageKey": "settings-receipt-cancellation-add",
@@ -1547,37 +1378,22 @@
   },
   {
     "moduleKey": "hr",
-    "moduleName": "HR Management",
+    "moduleName": "Human Resource",
     "subModules": [
       {
         "subModuleKey": "employee-management",
         "subModuleName": "Employee Management",
         "pages": [
           {
-            "pageKey": "masters-staffpage-new",
-            "pageName": "Employee Registration",
-            "path": "/masters/staffpage/new"
-          },
-          {
             "pageKey": "hr-employee-information",
-            "pageName": "Employee Registration List",
+            "pageName": "Employee Management",
             "path": "/hr/employee-information"
-          },
-          {
-            "pageKey": "hr-employee-management-employee-profile",
-            "pageName": "Employee Profile",
-            "path": "/hr/employee-management/employee-profile"
-          },
-          {
-            "pageKey": "hr-employee-management-employee-documents",
-            "pageName": "Employee Documents",
-            "path": "/hr/employee-management/employee-documents"
           }
         ]
       },
       {
-        "subModuleKey": "department-and-designation",
-        "subModuleName": "Department & Designation",
+        "subModuleKey": "department",
+        "subModuleName": "Department",
         "pages": [
           {
             "pageKey": "organization-department-management-add",
@@ -1586,18 +1402,8 @@
           },
           {
             "pageKey": "organization-department-management",
-            "pageName": "Department List",
+            "pageName": "Department Entry List",
             "path": "/organization/department-management"
-          },
-          {
-            "pageKey": "organization-designation-management-add",
-            "pageName": "Designation Entry",
-            "path": "/organization/designation-management/add"
-          },
-          {
-            "pageKey": "organization-designation-management",
-            "pageName": "Designation List",
-            "path": "/organization/designation-management"
           }
         ]
       },

@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { stampUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -632,6 +633,7 @@ router.post(
         ]
       );
       const billId = Number(result.insertId);
+      await stampUniqueCode('commissionBill', billId, connection);
       if (lines.length) await replaceLines(connection, billId, lines);
       await connection.commit();
 

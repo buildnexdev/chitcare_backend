@@ -14,6 +14,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -161,6 +162,7 @@ const mapSubscriber = (row: RowDataPacket) => ({
   memberCode: row.member_code ?? null,
   memberName: row.member_name ?? null,
   ticketNumber: row.ticket_number ?? null,
+  enrollmentCode: row.enrollment_code ?? null,
   enrollmentDate: row.enrollment_date ?? null,
   subscriptionAmount:
     row.subscription_amount === null || row.subscription_amount === undefined
@@ -980,18 +982,20 @@ router.post(
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
+      const enrollmentCode = await allocateUniqueCode('enrollment', connection);
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblChitGroupMember (
-           group_id, member_id, ticket_number, enrollment_date, subscription_amount,
+           group_id, member_id, ticket_number, enrollment_code, enrollment_date, subscription_amount,
            first_installment_due_date, enrollment_fee, agent_id, area_id, mobile_number,
            address_text, guarantor_id, guarantor_relationship, guarantor_contact,
            guarantor_verification_status, kyc_status, approval_status, member_status,
            remarks, document_file_name, document_file_path, created_by, updated_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           groupId,
           memberId,
           ticketNumber,
+          enrollmentCode,
           enrollmentDate,
           subscriptionAmount,
           firstInstallmentDueDate,
@@ -1136,10 +1140,13 @@ router.put(
     await assertMemberNotInGroup(groupId, memberId, groupMemberId);
 
     const file = request.file;
-    const documentFileName = file?.originalname ?? existing.document_file_name;
+    const removeDocument = String(request.body.removeDocument ?? '') === 'true';
+    const documentFileName = file?.originalname ?? (removeDocument ? null : existing.document_file_name);
     const documentFilePath = file
       ? `/uploads/group-subscribers/${file.filename}`
-      : existing.document_file_path;
+      : removeDocument
+        ? null
+        : existing.document_file_path;
 
     const connection = await pool.getConnection();
     try {

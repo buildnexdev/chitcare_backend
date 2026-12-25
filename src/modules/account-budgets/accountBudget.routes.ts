@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -92,15 +93,7 @@ const boolToTiny = (value: unknown, fallback = false) => {
 /*
  * This function is used to define the generateBudgetCode type.
 */
-const generateBudgetCode = async (connection: PoolConnection) => {
-  const year = new Date().getFullYear();
-  const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblAccountBudget WHERE YEAR(created_at) = ?`,
-    [year]
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `AB-${year}-${String(next).padStart(4, '0')}`;
-};
+const generateBudgetCode = async (connection: PoolConnection) => allocateUniqueCode('budget', connection);
 
 /*
  * This function is used to define the writeStatusHistory type.

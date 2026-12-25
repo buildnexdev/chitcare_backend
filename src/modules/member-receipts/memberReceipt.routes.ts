@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { stampUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -778,7 +779,7 @@ router.post(
         intOrNull(body.collectionAtBranchId) ?? branchId,
         intOrNull(body.collectionAgentId),
         intOrNull(body.debitAccountId),
-        emptyToNull(body.debitToLabel) ?? 'CASH ON HAND',
+        emptyToNull(body.debitToLabel) ?? (mode === 'Cash' ? 'CASH ON HAND' : null),
         series,
         receiptNo,
         emptyToNull(body.trNo),
@@ -834,6 +835,7 @@ router.post(
                 : mode === 'Adv. Rct. Adj' || mode === 'Adv.Rct.Adj'
                   ? 'Advance Receipt Adjustment in Receipt entry is inserted successfully'
                   : 'Member Receipts Entered successfully.';
+    await stampUniqueCode('memberReceipt', Number(result.insertId));
     sendSuccess(response, { receiptId: result.insertId, receiptNumber }, createdMessage, 201);
   })
 );
@@ -923,7 +925,9 @@ router.put(
         intOrNull(body.collectionAtBranchId) ?? existing.collection_at_branch_id ?? branchId,
         intOrNull(body.collectionAgentId) ?? existing.collection_agent_id,
         intOrNull(body.debitAccountId) ?? existing.debit_account_id,
-        emptyToNull(body.debitToLabel) ?? existing.debit_to_label ?? 'CASH ON HAND',
+        emptyToNull(body.debitToLabel) ??
+          existing.debit_to_label ??
+          (mode === 'Cash' ? 'CASH ON HAND' : null),
         series,
         receiptNo,
         emptyToNull(body.trNo) ?? existing.tr_no,

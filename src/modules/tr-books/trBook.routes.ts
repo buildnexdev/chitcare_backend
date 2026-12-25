@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -74,13 +75,7 @@ const toIdArray = (value: unknown): number[] => {
 /*
  * This function is used to define the generateTrBookCode type.
 */
-const generateTrBookCode = async (connection: PoolConnection) => {
-  const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblTRBook`
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `TRB${String(next).padStart(3, '0')}`;
-};
+const generateTrBookCode = async (connection: PoolConnection) => allocateUniqueCode('trBook', connection);
 
 /*
  * This function is used to define the writeStatusHistory type.

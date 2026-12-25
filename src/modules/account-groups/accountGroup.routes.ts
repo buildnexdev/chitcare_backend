@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -52,15 +53,7 @@ const resolveNormalBalance = (nature: string) =>
 /*
  * This function is used to define the generateGroupCode type.
 */
-const generateGroupCode = async () => {
-  const year = new Date().getFullYear();
-  const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblAccountGroup WHERE YEAR(created_at) = ?`,
-    [year]
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `AG-${year}-${String(next).padStart(4, '0')}`;
-};
+const generateGroupCode = async () => allocateUniqueCode('accountGroup');
 
 /*
  * This function is used to define the mapRow type.

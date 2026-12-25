@@ -14,6 +14,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -232,15 +233,7 @@ const assertActiveLedgers = async (accounts: Record<string, unknown>) => {
 /*
  * This function is used to define the generateGroupCode type.
 */
-const generateGroupCode = async (connection: PoolConnection) => {
-  const year = new Date().getFullYear();
-  const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblChitGroup WHERE YEAR(created_at) = ?`,
-    [year]
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `CG-${year}-${String(next).padStart(4, '0')}`;
-};
+const generateGroupCode = async (connection: PoolConnection) => allocateUniqueCode('chitGroup', connection);
 
 /*
  * This function is used to define the mapListRow type.

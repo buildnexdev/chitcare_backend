@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { stampUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -270,6 +271,7 @@ router.get(
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize) || 25));
     const offset = (page - 1) * pageSize;
     const branchId = intOrNull(request.query.branchId);
+    const groupId = intOrNull(request.query.groupId);
     const dateFrom = emptyToNull(request.query.dateFrom);
     const dateTo = emptyToNull(request.query.dateTo);
     const filters: string[] = [`r.status = 'Active'`];
@@ -277,6 +279,10 @@ router.get(
     if (branchId) {
       filters.push('r.branch_id = ?');
       params.push(branchId);
+    }
+    if (groupId) {
+      filters.push('r.group_id = ?');
+      params.push(groupId);
     }
     if (dateFrom) {
       filters.push('r.reallotment_date >= ?');
@@ -391,6 +397,7 @@ router.post(
         );
       }
 
+      await stampUniqueCode('reallotment', Number(result.insertId), connection);
       await connection.commit();
       sendSuccess(
         response,

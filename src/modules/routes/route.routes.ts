@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -259,13 +260,13 @@ router.post(
   '/',
   asyncHandler(async (request, response) => {
     const body = request.body ?? {};
-    const routeCode = emptyToNull(body.routeCode);
+    const routeCode = emptyToNull(body.routeCode) ?? (await allocateUniqueCode('orgRoute'));
     const routeName = emptyToNull(body.routeName);
     const branchId = intOrNull(body.branchId);
     const areaIds = parseAreaIds(body.areaIds ?? body.areas);
 
-    if (!routeCode || !routeName || !branchId) {
-      throw AppError.validation('Route code, name, and branch are required.');
+    if (!routeName || !branchId) {
+      throw AppError.validation('Route name and branch are required.');
     }
 
     const [branchRows] = await pool.query<RowDataPacket[]>(

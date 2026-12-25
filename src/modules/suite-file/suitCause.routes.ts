@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -37,13 +38,7 @@ const parseStatus = (value: unknown, fallback = 'Active') => {
 /*
  * This function is used to define the generateSuitCauseCode type.
 */
-const generateSuitCauseCode = async (connection: PoolConnection) => {
-  const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblSuitCause`
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `SC${String(next).padStart(3, '0')}`;
-};
+const generateSuitCauseCode = async (connection: PoolConnection) => allocateUniqueCode('suitCause', connection);
 
 /*
  * This function is used to define the assertSuitCauseNameUnique type.

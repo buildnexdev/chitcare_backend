@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -114,14 +115,14 @@ router.post(
   '/',
   asyncHandler(async (request, response) => {
     const body = request.body ?? {};
-    const roleCode = emptyToNull(body.roleCode);
+    const roleCode = emptyToNull(body.roleCode) ?? (await allocateUniqueCode('role'));
     const roleName = emptyToNull(body.roleName);
     const description = emptyToNull(body.description);
     const isActive = body.isActive === false || body.isActive === 0 ? 0 : 1;
     const actorId = request.user?.userId ?? null;
 
-    if (!roleCode || !roleName) {
-      throw AppError.validation('Role code and role name are required.');
+    if (!roleName) {
+      throw AppError.validation('Role name is required.');
     }
 
     try {

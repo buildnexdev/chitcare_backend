@@ -14,6 +14,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -125,15 +126,7 @@ const maskAccountNumber = (value: unknown) => {
 /*
  * This function is used to define the generateFdrCode type.
 */
-const generateFdrCode = async (connection: PoolConnection) => {
-  const year = new Date().getFullYear();
-  const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblFdr WHERE YEAR(created_at) = ?`,
-    [year]
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `FDR-${year}-${String(next).padStart(4, '0')}`;
-};
+const generateFdrCode = async (connection: PoolConnection) => allocateUniqueCode('fdr', connection);
 
 /*
  * This function is used to define the mapFdr type.
@@ -645,10 +638,13 @@ router.put(
     const bank = await resolveBankName(bankId, emptyToNull(body.bankName) ?? existing.bank_name);
 
     const file = request.file;
-    const documentFileName = file?.originalname ?? existing.document_file_name;
+    const removeDocument = String(request.body.removeDocument ?? '') === 'true';
+    const documentFileName = file?.originalname ?? (removeDocument ? null : existing.document_file_name);
     const documentFilePath = file
       ? `/uploads/fdr/${file.filename}`
-      : existing.document_file_path;
+      : removeDocument
+        ? null
+        : existing.document_file_path;
 
     const connection = await pool.getConnection();
     try {

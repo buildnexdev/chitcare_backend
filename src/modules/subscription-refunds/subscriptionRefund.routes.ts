@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { stampUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -120,6 +121,7 @@ async function buildMemberPreview(groupId: number, ticketNumber: string) {
        gm.group_member_id, gm.group_id, gm.member_id, gm.ticket_number, gm.enrollment_date,
        gm.subscription_amount, gm.member_status,
        ${memberNameExpr('m')} AS subscriber_name,
+       m.father_husband_name,
        g.branch_id, g.group_code, g.group_name,
        f.monthly_subscription_amount, f.late_payment_penalty,
        (
@@ -158,6 +160,7 @@ async function buildMemberPreview(groupId: number, ticketNumber: string) {
     branchId: Number(row.branch_id),
     ticketNumber: row.ticket_number ?? null,
     subscriberName: String(row.subscriber_name || ''),
+    fatherHusbandName: row.father_husband_name ? String(row.father_husband_name) : null,
     enrollmentDate: row.enrollment_date ? String(row.enrollment_date).slice(0, 10) : null,
     paidUpTo: null as string | null,
     subscriptionAmount: subscription,
@@ -195,6 +198,7 @@ router.get(
     const groupId = intOrNull(request.query.groupId);
     const dateFrom = emptyToNull(request.query.dateFrom);
     const dateTo = emptyToNull(request.query.dateTo);
+    const search = emptyToNull(request.query.search);
 
     const filters: string[] = [];
     const params: Array<string | number> = [];
@@ -214,6 +218,11 @@ router.get(
     if (dateTo) {
       filters.push('r.refund_date <= ?');
       params.push(dateTo);
+    }
+    if (search) {
+      filters.push('(r.subscriber_name LIKE ? OR r.ticket_number LIKE ? OR r.authorized_by LIKE ?)');
+      const like = `%${search}%`;
+      params.push(like, like, like);
     }
 
     const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
@@ -306,6 +315,7 @@ router.post(
       ]
     );
 
+    await stampUniqueCode('subscriptionRefund', Number(result.insertId));
     sendSuccess(
       response,
       { refundId: result.insertId },

@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -88,13 +89,7 @@ const toIdArray = (value: unknown): number[] => {
 /*
  * This function is used to define the generateTransactionTypeCode type.
 */
-const generateTransactionTypeCode = async (connection: PoolConnection) => {
-  const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblTransactionType`
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `TT${String(next).padStart(3, '0')}`;
-};
+const generateTransactionTypeCode = async (connection: PoolConnection) => allocateUniqueCode('transactionType', connection);
 
 /*
  * This function is used to define the writeStatusHistory type.

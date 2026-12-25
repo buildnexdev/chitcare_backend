@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { stampUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -249,6 +250,7 @@ router.get(
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize) || 25));
     const offset = (page - 1) * pageSize;
     const branchId = intOrNull(request.query.branchId);
+    const groupId = intOrNull(request.query.groupId);
     const dateFrom = emptyToNull(request.query.dateFrom);
     const dateTo = emptyToNull(request.query.dateTo);
     const filters: string[] = [`a.status = 'Active'`];
@@ -256,6 +258,10 @@ router.get(
     if (branchId) {
       filters.push('a.branch_id = ?');
       params.push(branchId);
+    }
+    if (groupId) {
+      filters.push('a.group_id = ?');
+      params.push(groupId);
     }
     if (dateFrom) {
       filters.push('a.payment_date >= ?');
@@ -363,6 +369,7 @@ router.post(
         intOrNull(body.createdBy),
       ]
     );
+    await stampUniqueCode('creditBalanceReturn', Number(result.insertId));
     sendSuccess(
       response,
       { returnId: result.insertId },

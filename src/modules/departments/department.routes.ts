@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -219,12 +220,12 @@ router.post(
   '/',
   asyncHandler(async (request, response) => {
     const body = request.body ?? {};
-    const departmentCode = emptyToNull(body.departmentCode);
+    const departmentCode = emptyToNull(body.departmentCode) ?? (await allocateUniqueCode('department'));
     const departmentName = emptyToNull(body.departmentName);
     const branchId = numOrNull(body.branchId);
 
-    if (!departmentCode || !departmentName || !branchId) {
-      throw AppError.validation('Department code, name, and branch are required.');
+    if (!departmentName || !branchId) {
+      throw AppError.validation('Department name and branch are required.');
     }
 
     if (departmentCode.length > 30) {

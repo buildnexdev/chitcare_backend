@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { stampUniqueCode } from '../../shared/uniqueCode';
 import {
   fetchLatestActiveDecree,
   fetchLatestActiveEpDeclaration,
@@ -238,6 +239,7 @@ router.post(
       ]
     );
 
+    await stampUniqueCode('suitSettlement', Number(result.insertId));
     sendSuccess(
       response,
       { settlementId: result.insertId },

@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -112,12 +113,7 @@ const detailJoins = `
 /*
  * This function is used to define the generateReference type.
 */
-const generateReference = async () => {
-  const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblLegalHandover`
-  );
-  return `LH${String(Number(rows[0]?.total ?? 0) + 1).padStart(3, '0')}`;
-};
+const generateReference = async () => allocateUniqueCode('legalHandover');
 
 /*
  * This function is used to define the buildFinancePreview type.

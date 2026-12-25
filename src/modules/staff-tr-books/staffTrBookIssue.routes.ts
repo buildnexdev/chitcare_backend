@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { stampUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -48,7 +49,8 @@ const mapRow = (row: RowDataPacket) => ({
   fromNo: row.from_no === null || row.from_no === undefined ? null : Number(row.from_no),
   toNo: row.to_no === null || row.to_no === undefined ? null : Number(row.to_no),
   allottedDate: row.allotted_date,
-  allottedToUserId: Number(row.allotted_to_user_id),
+  allottedToUserId: row.allotted_to_user_id ? Number(row.allotted_to_user_id) : null,
+  allottedToStaffId: row.allotted_to_staff_id ? Number(row.allotted_to_staff_id) : null,
   allottedToName: row.allotted_to_name ?? null,
   status: row.status,
   createdAt: row.created_at ?? null,
@@ -60,12 +62,16 @@ const detailSelect = `
   i.*,
   e.from_no,
   e.to_no,
-  ${staffNameExpr('u')} AS allotted_to_name
+  COALESCE(
+    NULLIF(TRIM(CONCAT(COALESCE(s.name_prefix, ''), ' ', COALESCE(s.staff_name, ''))), ''),
+    ${staffNameExpr('u')}
+  ) AS allotted_to_name
 `;
 
 const detailJoins = `
   FROM tblStaffTRBookIssue i
   LEFT JOIN tblStaffTRBookEntry e ON e.entry_id = i.entry_id
+  LEFT JOIN tblStaffDetails s ON s.staff_id = i.allotted_to_staff_id
   LEFT JOIN tblUser u ON u.UserId = i.allotted_to_user_id
 `;
 
@@ -78,6 +84,7 @@ const parsePayload = (body: Record<string, unknown>) => {
   const bookNo = intOrNull(body.bookNo);
   const allottedDate = emptyToNull(body.allottedDate);
   const allottedToUserId = intOrNull(body.allottedToUserId);
+  const allottedToStaffId = intOrNull(body.allottedToStaffId);
   const status = emptyToNull(body.status) ?? 'Active';
 
   if (!bookSeries) throw AppError.validation('Book Series is required.');
@@ -89,9 +96,49 @@ const parsePayload = (body: Record<string, unknown>) => {
   const today = new Date();
   const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   if (allottedDate > todayIso) throw AppError.validation('Allotted Date cannot be in the future.');
-  if (!allottedToUserId) throw AppError.validation('Allotted To is required.');
+  if (!allottedToStaffId && !allottedToUserId) {
+    throw AppError.validation('Allotted To is required.');
+  }
 
-  return { entryId, bookSeries, bookNo, allottedDate, allottedToUserId, status };
+  return { entryId, bookSeries, bookNo, allottedDate, allottedToUserId, allottedToStaffId, status };
+};
+
+const resolveAllottedStaff = async (payload: {
+  allottedToStaffId: number | null;
+  allottedToUserId: number | null;
+}) => {
+  if (payload.allottedToStaffId) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT staff_id, user_id, status
+       FROM tblStaffDetails
+       WHERE staff_id = ? AND isPublish = 1
+       LIMIT 1`,
+      [payload.allottedToStaffId]
+    );
+    if (!rows[0]) throw AppError.validation('Allotted To staff not found.');
+    if (String(rows[0].status ?? '') !== 'Active') {
+      throw AppError.validation('Allotted To staff is inactive.');
+    }
+    return {
+      staffId: Number(rows[0].staff_id),
+      userId: rows[0].user_id ? Number(rows[0].user_id) : null,
+    };
+  }
+
+  const [userRows] = await pool.query<RowDataPacket[]>(
+    `SELECT UserId FROM tblUser WHERE UserId = ? LIMIT 1`,
+    [payload.allottedToUserId]
+  );
+  if (!userRows[0]) throw AppError.validation('Allotted To staff not found.');
+
+  const [staffRows] = await pool.query<RowDataPacket[]>(
+    `SELECT staff_id FROM tblStaffDetails WHERE user_id = ? AND isPublish = 1 LIMIT 1`,
+    [payload.allottedToUserId]
+  );
+  return {
+    staffId: staffRows[0] ? Number(staffRows[0].staff_id) : null,
+    userId: Number(userRows[0].UserId),
+  };
 };
 
 /*
@@ -172,6 +219,27 @@ router.get(
 );
 
 router.get(
+  '/lookups/staff',
+  asyncHandler(async (_request, response) => {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT staff_id, staff_code, name_prefix, staff_name, user_id
+       FROM tblStaffDetails
+       WHERE isPublish = 1 AND status = 'Active'
+       ORDER BY staff_name ASC, staff_id ASC`
+    );
+    sendSuccess(response, {
+      data: rows.map((row) => ({
+        staffId: Number(row.staff_id),
+        staffCode: row.staff_code ?? '',
+        namePrefix: row.name_prefix ?? '',
+        staffName: row.staff_name ?? '',
+        userId: row.user_id ? Number(row.user_id) : null,
+      })),
+    });
+  })
+);
+
+router.get(
   '/lookups/series',
   asyncHandler(async (_request, response) => {
     const [rows] = await pool.query<RowDataPacket[]>(
@@ -191,6 +259,8 @@ router.get(
   asyncHandler(async (request, response) => {
     const bookSeries =
       typeof request.query.bookSeries === 'string' ? request.query.bookSeries.trim() : '';
+    const search = typeof request.query.search === 'string' ? request.query.search.trim() : '';
+    const status = typeof request.query.status === 'string' ? request.query.status.trim() : '';
     const page = Math.max(1, Number(request.query.page ?? 1) || 1);
     const pageSize = Math.min(200, Math.max(1, Number(request.query.pageSize ?? 25) || 25));
     const offset = (page - 1) * pageSize;
@@ -201,6 +271,17 @@ router.get(
     if (bookSeries) {
       filters.push('i.book_series LIKE ?');
       params.push(`%${bookSeries}%`);
+    }
+    if (status) {
+      filters.push('i.status = ?');
+      params.push(status);
+    }
+    if (search) {
+      filters.push(
+        `(i.book_series LIKE ? OR CAST(i.book_no AS CHAR) LIKE ? OR s.staff_name LIKE ? OR s.staff_code LIKE ?)`
+      );
+      const like = `%${search}%`;
+      params.push(like, like, like, like);
     }
 
     const where = filters.join(' AND ');
@@ -272,26 +353,21 @@ router.post(
       throw AppError.exists('This TR Book is already issued.');
     }
 
-    const [userRows] = await pool.query<RowDataPacket[]>(
-      `SELECT UserId FROM tblUser WHERE UserId = ? LIMIT 1`,
-      [payload.allottedToUserId]
-    );
-    if (!userRows[0]) {
-      throw AppError.validation('Allotted To staff not found.');
-    }
+    const allotted = await resolveAllottedStaff(payload);
 
     const userId = request.user?.userId ?? null;
     const [result] = await pool.query<ResultSetHeader>(
       `INSERT INTO tblStaffTRBookIssue
-         (entry_id, book_series, book_no, allotted_date, allotted_to_user_id, status,
+         (entry_id, book_series, book_no, allotted_date, allotted_to_user_id, allotted_to_staff_id, status,
           created_by, createdBy, isPublish, isActive)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
       [
         entryId,
         entry.book_series,
         Number(entry.book_no),
         payload.allottedDate,
-        payload.allottedToUserId,
+        allotted.userId,
+        allotted.staffId,
         payload.status,
         userId,
         userId,
@@ -299,6 +375,7 @@ router.post(
       ]
     );
 
+    await stampUniqueCode('staffTrIssue', Number(result.insertId));
     sendSuccess(response, { issueId: Number(result.insertId) }, 'TR book issue created');
   })
 );
@@ -332,25 +409,20 @@ router.put(
       throw AppError.exists('This TR Book is already issued.');
     }
 
-    const [userRows] = await pool.query<RowDataPacket[]>(
-      `SELECT UserId FROM tblUser WHERE UserId = ? LIMIT 1`,
-      [payload.allottedToUserId]
-    );
-    if (!userRows[0]) {
-      throw AppError.validation('Allotted To staff not found.');
-    }
+    const allotted = await resolveAllottedStaff(payload);
 
     await pool.query(
       `UPDATE tblStaffTRBookIssue
        SET entry_id = ?, book_series = ?, book_no = ?, allotted_date = ?,
-           allotted_to_user_id = ?, status = ?, isActive = ?, updatedBy = ?
+           allotted_to_user_id = ?, allotted_to_staff_id = ?, status = ?, isActive = ?, updatedBy = ?
        WHERE issue_id = ?`,
       [
         entryId,
         entry.book_series,
         Number(entry.book_no),
         payload.allottedDate,
-        payload.allottedToUserId,
+        allotted.userId,
+        allotted.staffId,
         payload.status,
         payload.status === 'Active' ? 1 : 0,
         request.user?.userId ?? null,

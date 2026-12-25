@@ -11,7 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
-import { nextBranchScopedCode } from '../../shared/branchCode';
+import { allocateUniqueCode, peekNextUniqueCode } from '../../shared/uniqueCode';
 import {
   encryptField,
   lastDigits,
@@ -75,15 +75,7 @@ const toIdArray = (value: unknown): number[] => {
 /*
  * This function is used to define the generateAgentCode type.
 */
-const generateAgentCode = async (connection: PoolConnection) => {
-  const year = new Date().getFullYear();
-  const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblAgent WHERE YEAR(created_at) = ?`,
-    [year]
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `AG-${year}-${String(next).padStart(4, '0')}`;
-};
+const generateAgentCode = async (connection: PoolConnection) => allocateUniqueCode('agent', connection);
 
 /*
  * This function is used to define the writeStatusHistory type.
@@ -439,8 +431,8 @@ router.get(
   asyncHandler(async (request, response) => {
     const branchId = intOrNull(request.query.branchId);
     if (!branchId) throw AppError.invalid('branchId is required.');
-    const { prefix, code } = await nextBranchScopedCode(branchId, 'tblAgent', 'agent_code');
-    sendSuccess(response, { prefix, agentCode: code });
+    const next = await peekNextUniqueCode('agent');
+    sendSuccess(response, { prefix: 'AG', agentCode: next.code });
   })
 );
 

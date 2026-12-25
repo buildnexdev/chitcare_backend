@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { stampUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -143,6 +144,9 @@ router.get(
   asyncHandler(async (request, response) => {
     const bookSeries =
       typeof request.query.bookSeries === 'string' ? request.query.bookSeries.trim() : '';
+    const search = typeof request.query.search === 'string' ? request.query.search.trim() : '';
+    const status = typeof request.query.status === 'string' ? request.query.status.trim() : '';
+    const issue = typeof request.query.issue === 'string' ? request.query.issue.trim() : '';
     const page = Math.max(1, Number(request.query.page ?? 1) || 1);
     const pageSize = Math.min(200, Math.max(1, Number(request.query.pageSize ?? 25) || 25));
     const offset = (page - 1) * pageSize;
@@ -153,6 +157,20 @@ router.get(
     if (bookSeries) {
       filters.push('e.book_series LIKE ?');
       params.push(`%${bookSeries}%`);
+    }
+    if (status) {
+      filters.push('e.status = ?');
+      params.push(status);
+    }
+    if (issue === 'issued') {
+      filters.push(`${issuedExpr} > 0`);
+    } else if (issue === 'available') {
+      filters.push(`${issuedExpr} = 0`);
+    }
+    if (search) {
+      filters.push('(e.book_series LIKE ? OR CAST(e.book_no AS CHAR) LIKE ?)');
+      const like = `%${search}%`;
+      params.push(like, like);
     }
 
     const where = filters.join(' AND ');
@@ -217,6 +235,7 @@ router.post(
       ]
     );
 
+    await stampUniqueCode('staffTrBook', Number(result.insertId));
     sendSuccess(response, { entryId: Number(result.insertId) }, 'TR book entry created');
   })
 );

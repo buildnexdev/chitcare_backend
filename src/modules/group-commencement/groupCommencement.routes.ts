@@ -14,6 +14,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -118,15 +119,7 @@ const timeOnly = (value: unknown) => {
 /*
  * This function is used to define the generateCommencementCode type.
 */
-const generateCommencementCode = async (connection: PoolConnection) => {
-  const year = new Date().getFullYear();
-  const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblGroupCommencement WHERE YEAR(created_at) = ?`,
-    [year]
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `CGM-${year}-${String(next).padStart(4, '0')}`;
-};
+const generateCommencementCode = async (connection: PoolConnection) => allocateUniqueCode('commencement', connection);
 
 /*
  * This function is used to define the writeHistory type.
@@ -826,10 +819,13 @@ router.put(
     validateScheduleDates(commencementDate, firstAuctionDate);
 
     const file = request.file;
-    const documentFileName = file?.originalname ?? existing.document_file_name;
+    const removeDocument = String(request.body.removeDocument ?? '') === 'true';
+    const documentFileName = file?.originalname ?? (removeDocument ? null : existing.document_file_name);
     const documentFilePath = file
       ? `/uploads/group-commencement/${file.filename}`
-      : existing.document_file_path;
+      : removeDocument
+        ? null
+        : existing.document_file_path;
 
     const nextStatus = parseStatus(body.status, existing.status as CommencementStatus);
     if (nextStatus === 'Commenced' && existing.status !== 'Commenced') {

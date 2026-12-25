@@ -43,24 +43,47 @@ export type PermissionActionSeed = {
 
 const REPORTISH = new Set(['reports', 'consolidation']);
 
+const VIEW_ONLY: PermissionActionSeed[] = [{ actionKey: 'view', actionName: 'View' }];
+
+const REPORT_ACTIONS: PermissionActionSeed[] = [
+  { actionKey: 'view', actionName: 'View' },
+  { actionKey: 'export', actionName: 'Export' },
+  { actionKey: 'print', actionName: 'Print' },
+];
+
+const ENTRY_ACTIONS: PermissionActionSeed[] = [
+  { actionKey: 'view', actionName: 'View' },
+  { actionKey: 'add', actionName: 'Add' },
+  { actionKey: 'edit', actionName: 'Edit' },
+  { actionKey: 'cancel', actionName: 'Cancel' },
+  { actionKey: 'delete', actionName: 'Delete' },
+];
+
 /*
  * This function is used to define the defaultActionsForModule type.
 */
-export const defaultActionsForModule = (moduleKey: string): PermissionActionSeed[] => {
-  if (REPORTISH.has(moduleKey)) {
-    return [
-      { actionKey: 'view', actionName: 'View' },
-      { actionKey: 'export', actionName: 'Export' },
-      { actionKey: 'print', actionName: 'Print' },
-    ];
+export const defaultActionsForModule = (
+  moduleKey: string,
+  subModuleKey = ''
+): PermissionActionSeed[] => {
+  if (moduleKey === 'dashboard') return VIEW_ONLY;
+  if (REPORTISH.has(moduleKey) || subModuleKey === 'hr-reports') return REPORT_ACTIONS;
+  return ENTRY_ACTIONS;
+};
+
+/*
+ * This function is used to define the permissionPathIndex type.
+*/
+export const permissionPathIndex = () => {
+  const index = new Map<string, string>();
+  for (const module of loadPermissionCatalog()) {
+    for (const subModule of module.subModules) {
+      for (const page of subModule.pages) {
+        if (page.path) index.set(`${module.moduleKey}|${page.pageKey}`, page.path);
+      }
+    }
   }
-  return [
-    { actionKey: 'view', actionName: 'View' },
-    { actionKey: 'add', actionName: 'Add' },
-    { actionKey: 'edit', actionName: 'Edit' },
-    { actionKey: 'cancel', actionName: 'Cancel' },
-    { actionKey: 'delete', actionName: 'Delete' },
-  ];
+  return index;
 };
 
 /*
@@ -80,7 +103,7 @@ export const flattenPermissionSeedRows = () => {
   for (const module of catalog) {
     for (const subModule of module.subModules) {
       for (const page of subModule.pages) {
-        for (const action of defaultActionsForModule(module.moduleKey)) {
+        for (const action of defaultActionsForModule(module.moduleKey, subModule.subModuleKey)) {
           rows.push([
             module.moduleKey,
             module.moduleName,

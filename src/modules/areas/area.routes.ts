@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -229,14 +230,14 @@ router.post(
   '/',
   asyncHandler(async (request, response) => {
     const body = request.body ?? {};
-    const areaCode = emptyToNull(body.areaCode);
+    const areaCode = emptyToNull(body.areaCode) ?? (await allocateUniqueCode('orgArea'));
     const areaName = emptyToNull(body.areaName);
     const branchId = numOrNull(body.branchId);
     const state = emptyToNull(body.state);
     const district = emptyToNull(body.district);
 
-    if (!areaCode || !areaName || !branchId || !state || !district) {
-      throw AppError.validation('Area code, name, branch, state, and district are required.');
+    if (!areaName || !branchId || !state || !district) {
+      throw AppError.validation('Area name, branch, state, and district are required.');
     }
 
     if (areaCode.length > 30) {

@@ -12,6 +12,7 @@ import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
 import { emptyToNull, parseStatus } from './placeShared';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -118,9 +119,9 @@ router.post(
   asyncHandler(async (request, response) => {
     const body = request.body ?? {};
     const bankName = emptyToNull(body.bankName);
-    const bankCode = emptyToNull(body.bankCode);
-    if (!bankName || !bankCode) {
-      throw AppError.validation('Bank name and bank code are required.');
+    const bankCode = emptyToNull(body.bankCode) ?? (await allocateUniqueCode('placeBank'));
+    if (!bankName) {
+      throw AppError.validation('Bank name is required.');
     }
 
     await assertUniqueBankCode(bankCode);

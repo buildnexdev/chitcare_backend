@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { stampUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -335,6 +336,7 @@ router.post(
         ]
       );
       const submissionId = Number(result.insertId);
+      await stampUniqueCode('suretySubmission', submissionId, connection);
       await replaceGuarantors(connection, submissionId, guarantors);
       await connection.commit();
 

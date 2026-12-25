@@ -14,6 +14,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode, peekNextUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -228,6 +229,14 @@ const detailSelect = `
 router.use(requireAuthentication);
 
 router.get(
+  '/next-code',
+  asyncHandler(async (_request, response) => {
+    const next = await peekNextUniqueCode('pso');
+    sendSuccess(response, { psoNumber: next.code, code: next.code });
+  })
+);
+
+router.get(
   '/',
   asyncHandler(async (request, response) => {
     const search = typeof request.query.search === 'string' ? request.query.search.trim() : '';
@@ -352,7 +361,7 @@ router.post(
   upload.single('psoDocument'),
   asyncHandler(async (request, response) => {
     const body = request.body ?? {};
-    const psoNumber = emptyToNull(body.psoNumber);
+    const psoNumber = emptyToNull(body.psoNumber) ?? (await allocateUniqueCode('pso'));
     const psoDate = emptyToNull(body.psoDate);
     const psoValidityDate = emptyToNull(body.psoValidityDate);
     const registrarOffice = emptyToNull(body.registrarOffice);
@@ -525,10 +534,13 @@ router.put(
     await assertGroupAndBranch(groupId, branchId);
 
     const file = request.file;
-    const documentFileName = file?.originalname ?? existing.document_file_name;
+    const removeDocument = String(request.body.removeDocument ?? '') === 'true';
+    const documentFileName = file?.originalname ?? (removeDocument ? null : existing.document_file_name);
     const documentFilePath = file
       ? `/uploads/pso/${file.filename}`
-      : existing.document_file_path;
+      : removeDocument
+        ? null
+        : existing.document_file_path;
 
     const connection = await pool.getConnection();
     try {

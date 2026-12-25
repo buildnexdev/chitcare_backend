@@ -10,6 +10,7 @@ import { requireAuthentication } from '../../middlewares/auth';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode, stampUniqueCode } from '../../shared/uniqueCode';
 import {
   addDays,
   daysBetween,
@@ -187,7 +188,9 @@ router.get('/types/:id', async (request, response) => {
 
 /* Create the type for the leave routes */
 router.post('/types', async (request, response) => {
-  const data = readTypePayload(request.body ?? {});
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  if (!str(body.leaveCode)) body.leaveCode = await allocateUniqueCode('leaveType');
+  const data = readTypePayload(body);
   const [dup] = await pool.query<RowDataPacket[]>(`SELECT leaveTypeID FROM tblLeaveType WHERE leaveCode = ?`, [
     data.leaveCode,
   ]);
@@ -431,6 +434,7 @@ router.post('/applications', async (request, response) => {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [data.userID, data.leaveTypeID, data.fromDate, data.toDate, data.halfDay, data.days, data.reason, request.user?.userId ?? null]
   );
+  await stampUniqueCode('leaveApplication', Number(result.insertId));
   sendSuccess(response, { leaveApplicationID: result.insertId }, 'Leave application submitted', 201);
 });
 

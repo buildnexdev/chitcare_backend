@@ -13,6 +13,7 @@ import { AppError } from '../shared/AppError';
 import { checkScopeAssignment, runWithScope, type AccessScope } from '../shared/accessScope/scopeContext';
 import { enforceRequestScope } from '../shared/accessScope/scopeGuard';
 import { asyncHandler } from './errorHandler';
+import { revokedSessionMessage, SESSION_EXPIRED_MESSAGE } from './sessionConflict';
 
 /*
  * This function is used to define the JwtAccessClaims type.
@@ -217,8 +218,11 @@ export const requireAuthentication = asyncHandler(
       | { TokenId: number; IsRevoked: number | boolean; ExpiresAt: string }
       | undefined;
 
-    if (!stored || Boolean(stored.IsRevoked) || new Date(stored.ExpiresAt) <= new Date()) {
-      throw AppError.unauthorized('Session expired. Please sign in again.');
+    if (!stored || new Date(stored.ExpiresAt) <= new Date()) {
+      throw AppError.unauthorized(SESSION_EXPIRED_MESSAGE);
+    }
+    if (Boolean(stored.IsRevoked)) {
+      throw AppError.unauthorized(await revokedSessionMessage(claims.userId, stored.TokenId));
     }
 
     const [userRows] = await pool.query<RowDataPacket[]>(

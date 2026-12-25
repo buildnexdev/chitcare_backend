@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 import { cityJoinClause, cityNameSelect, hasPlaceCityTable } from './placeCitySql';
 
 const router = Router();
@@ -47,13 +48,7 @@ const parseStatus = (value: unknown, fallback = 'Active') => {
 /*
  * This function is used to define the generateAdvocateCode type.
 */
-const generateAdvocateCode = async (connection: PoolConnection) => {
-  const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblAdvocate`
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `ADV${String(next).padStart(3, '0')}`;
-};
+const generateAdvocateCode = async (connection: PoolConnection) => allocateUniqueCode('advocate', connection);
 
 /*
  * This function is used to define the assertBranch type.

@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -133,10 +134,7 @@ const detailJoins = `
 /*
  * This function is used to define the generateCode type.
 */
-const generateCode = async () => {
-  const [rows] = await pool.query<RowDataPacket[]>(`SELECT COUNT(*) AS total FROM tblSuitFile`);
-  return `SF${String(Number(rows[0]?.total ?? 0) + 1).padStart(3, '0')}`;
-};
+const generateCode = async () => allocateUniqueCode('suitFile');
 
 /*
  * This function is used to define the loadSubscriber type.

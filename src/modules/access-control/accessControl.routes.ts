@@ -11,6 +11,8 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { permissionPathIndex } from './permissionCatalog';
+import { loadEffectiveAccess, userHasPermission } from './permissionAccess';
 
 const router = Router();
 
@@ -47,6 +49,7 @@ const buildPermissionTree = (
   type PageNode = {
     pageKey: string;
     pageName: string;
+    path: string;
     actions: ActionNode[];
   };
   type SubModuleNode = {
@@ -62,6 +65,7 @@ const buildPermissionTree = (
 
   const modules = new Map<string, ModuleNode>();
   const moduleOrder = [
+    'dashboard',
     'masters',
     'transactions',
     'utilities',
@@ -70,6 +74,7 @@ const buildPermissionTree = (
     'security',
     'hr',
   ];
+  const paths = permissionPathIndex();
 
   for (const row of permissions) {
     const moduleKey = String(row.module_key);
@@ -96,6 +101,7 @@ const buildPermissionTree = (
       subModule.pages.set(pageKey, {
         pageKey,
         pageName: String(row.page_name),
+        path: paths.get(`${moduleKey}|${pageKey}`) ?? '',
         actions: [],
       });
     }
@@ -128,8 +134,31 @@ const buildPermissionTree = (
 router.use(requireAuthentication);
 
 router.get(
+  '/me',
+  asyncHandler(async (request, response) => {
+    if (!request.user) throw AppError.unauthorized('A valid Bearer JWT token is required.');
+    const access = await loadEffectiveAccess(request.user);
+    sendSuccess(response, access, 'Permissions loaded.');
+  })
+);
+
+const PERMISSION_PAGE = '/user-access/user-access-control';
+
+const assertPermissionPage = async (
+  request: { user?: { userId: number; role: string; isAdmin?: boolean } },
+  actionKey: 'view' | 'edit'
+) => {
+  if (!request.user) throw AppError.unauthorized('A valid Bearer JWT token is required.');
+  const allowed = await userHasPermission(request.user, PERMISSION_PAGE, actionKey);
+  if (!allowed) {
+    throw AppError.forbidden('You do not have permission to manage role permissions.');
+  }
+};
+
+router.get(
   '/matrix',
   asyncHandler(async (request, response) => {
+    await assertPermissionPage(request, 'view');
     const roleId = intOrNull(request.query.roleId);
     const [permissions] = await pool.query<RowDataPacket[]>(
       `SELECT * FROM tblPermission WHERE status = 'Active' ORDER BY sort_order ASC, permission_id ASC`
@@ -163,6 +192,7 @@ router.get(
 router.put(
   '/matrix/:roleId',
   asyncHandler(async (request, response) => {
+    await assertPermissionPage(request, 'edit');
     const roleId = Number(request.params.roleId);
     if (!Number.isInteger(roleId) || roleId < 1) throw AppError.invalid('Invalid roleId.');
     const permissionIds = Array.isArray(request.body?.permissionIds)

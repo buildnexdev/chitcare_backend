@@ -7,6 +7,7 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 /*
  * This function is used to define the PlaceStatus type.
@@ -51,11 +52,22 @@ export const generateSequentialCode = async (
   prefix: string,
   digits = 3
 ) => {
+  const entityByTable: Record<string, string> = {
+    tblPlaceCountry: 'country',
+    tblPlaceState: 'state',
+    tblPlaceDistrict: 'district',
+    tblPlaceCity: 'city',
+    tblPlaceRoute: 'placeRoute',
+    tblPlaceArea: 'placeArea',
+  };
+  const entity = entityByTable[table];
+  if (entity) return allocateUniqueCode(entity, connection);
+
   const [rows] = await connection.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total FROM ${table}`
   );
   const next = Number(rows[0]?.total ?? 0) + 1;
-  return `${prefix}${String(next).padStart(digits, '0')}`;
+  return `${prefix}-${String(next).padStart(digits, '0')}`;
 };
 
 /*

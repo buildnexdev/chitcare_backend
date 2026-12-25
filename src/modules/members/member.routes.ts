@@ -50,7 +50,7 @@ const dateOrNull = (value: unknown) => {
 /*
  * This function is used to define the formatMemberCode type.
 */
-const formatMemberCode = (memberId: number) => `MEM-${String(memberId).padStart(6, '0')}`;
+const formatMemberCode = (memberId: number) => `MEM${String(memberId).padStart(3, '0')}`;
 
 /*
  * This function is used to define the peekNextMemberCode type.

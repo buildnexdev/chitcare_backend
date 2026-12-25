@@ -13,6 +13,7 @@ import { flattenPermissionSeedRows } from '../modules/access-control/permissionC
 import { encryptField, lastDigits } from '../shared/fieldEncryption';
 import { mysqlBaseOptions, mysqlDatabase as database } from './mysqlConfig';
 import { createHrTables } from './hrSchema';
+import { createStaffTables } from './staffSchema';
 import { createSupportTables } from './supportSchema';
 import { createScopedPool } from '../shared/accessScope/scopedPool';
 import { ensureAccessScopeSchema } from '../shared/accessScope/scopeSchema';
@@ -50,6 +51,79 @@ async function ensureColumn(table: string, column: string, definition: string): 
         throw error;
       }
     }
+  }
+}
+
+const ENTRY_CODE_TABLES: Array<[string, string]> = [
+  ['tblReceipt', 'receipt_id'],
+  ['tblReceiptCancellation', 'cancellation_id'],
+  ['tblSubscriptionRefund', 'refund_id'],
+  ['tblSubRefPayment', 'payment_id'],
+  ['tblBidOfferLetter', 'bid_offer_id'],
+  ['tblAuctionEntry', 'auction_entry_id'],
+  ['tblBidPayment', 'payment_id'],
+  ['tblMemberRemoval', 'removal_id'],
+  ['tblMemberTransfer', 'transfer_id'],
+  ['tblRemovalPayment', 'payment_id'],
+  ['tblBadDebitDeclaration', 'declaration_id'],
+  ['tblBidAdvance', 'advance_id'],
+  ['tblCreditBalanceReturn', 'return_id'],
+  ['tblReallotment', 'reallotment_id'],
+  ['tblPenalty', 'penalty_id'],
+  ['tblSuretyFormIssue', 'issue_id'],
+  ['tblSuretyFormSubmission', 'submission_id'],
+  ['tblSuretyFormApproval', 'approval_id'],
+  ['tblChitPledge', 'pledge_id'],
+  ['tblAgentCommissionBill', 'bill_id'],
+  ['tblAgentCommissionPayment', 'payment_id'],
+  ['tblAgentAdvancePayment', 'payment_id'],
+  ['tblAccountVoucher', 'voucher_id'],
+  ['tblSuitFileExpense', 'expense_id'],
+  ['tblSuitFileEpDeclaration', 'ep_id'],
+  ['tblSuitFileEpAttachment', 'attachment_id'],
+  ['tblSuitFileSettlement', 'settlement_id'],
+  ['tblSuitFileEpClosing', 'closing_id'],
+  ['tblSuitFileReceipt', 'receipt_id'],
+  ['tblCourtDairy', 'dairy_id'],
+  ['tblSuitFileDecree', 'decree_id'],
+  ['tblIssuedCheque', 'issued_cheque_id'],
+  ['tblStaffTRBookEntry', 'entry_id'],
+  ['tblStaffTRBookIssue', 'issue_id'],
+  ['tblReportFooter', 'footer_id'],
+  ['tblLeaveApplication', 'leaveApplicationID'],
+];
+
+async function ensureEntryUniqueCodes(): Promise<void> {
+  for (const [table] of ENTRY_CODE_TABLES) {
+    const [tables] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS count
+       FROM information_schema.TABLES
+       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`,
+      [database, table]
+    );
+    if (Number(tables[0]?.count ?? 0) === 0) continue;
+    await ensureColumn(table, 'entry_code', 'VARCHAR(40) NULL');
+  }
+
+  const { stampUniqueCode, UNIQUE_CODE_CATALOG } = await import('../shared/uniqueCode');
+  for (const [entity, spec] of Object.entries(UNIQUE_CODE_CATALOG)) {
+    if (spec.column !== 'entry_code') continue;
+    const [tables] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS count
+       FROM information_schema.TABLES
+       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`,
+      [database, spec.table]
+    );
+    if (Number(tables[0]?.count ?? 0) === 0) continue;
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT \`${spec.idColumn}\` AS id
+       FROM \`${spec.table}\`
+       WHERE entry_code IS NULL OR entry_code = ''`
+    );
+    for (const row of rows) {
+      await stampUniqueCode(entity, Number(row.id));
+    }
+    await ensureIndex(spec.table, `uq_${spec.table}_entry_code`, '(`entry_code`)');
   }
 }
 
@@ -191,6 +265,8 @@ export async function initDatabase(): Promise<void> {
     ['relationship', 'VARCHAR(50) NULL'],
     ['branchID', 'INT NULL'],
     ['staff_meta', 'TEXT NULL'],
+    ['signaturePhoto', 'VARCHAR(500) NULL'],
+    ['fingerprintAuth', 'TINYINT(1) NOT NULL DEFAULT 0'],
   ];
 
   for (const [column, definition] of userColumns) {
@@ -910,6 +986,11 @@ export async function initDatabase(): Promise<void> {
     'enrollment_fee',
     'DECIMAL(14,2) NULL AFTER first_installment_due_date'
   );
+  await ensureColumn(
+    'tblChitGroupMember',
+    'enrollment_code',
+    'VARCHAR(30) NULL AFTER ticket_number'
+  );
   await ensureColumn('tblChitGroupMember', 'agent_id', 'BIGINT NULL AFTER enrollment_fee');
   await ensureColumn('tblChitGroupMember', 'area_id', 'BIGINT NULL AFTER agent_id');
   await ensureColumn(
@@ -1387,6 +1468,11 @@ export async function initDatabase(): Promise<void> {
       INDEX idx_self_chit_created (created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+  await ensureColumn(
+    'tblSelfChit',
+    'self_chit_code',
+    'VARCHAR(30) NULL AFTER self_chit_id'
+  );
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblSelfChitMember (
@@ -2444,7 +2530,8 @@ export async function initDatabase(): Promise<void> {
       book_series VARCHAR(50) NOT NULL,
       book_no INT NOT NULL,
       allotted_date DATE NOT NULL,
-      allotted_to_user_id BIGINT NOT NULL,
+      allotted_to_user_id BIGINT NULL,
+      allotted_to_staff_id BIGINT NULL,
       status VARCHAR(20) NOT NULL DEFAULT 'Active',
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -2452,9 +2539,21 @@ export async function initDatabase(): Promise<void> {
       UNIQUE KEY uq_staff_tr_book_issue_entry (entry_id),
       INDEX idx_staff_tr_book_issue_series (book_series),
       INDEX idx_staff_tr_book_issue_allotted_to (allotted_to_user_id),
+      INDEX idx_staff_tr_book_issue_allotted_staff (allotted_to_staff_id),
       INDEX idx_staff_tr_book_issue_status (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  await ensureColumn('tblStaffTRBookIssue', 'allotted_to_staff_id', 'BIGINT NULL AFTER allotted_to_user_id');
+  await pool.query(
+    `ALTER TABLE tblStaffTRBookIssue MODIFY COLUMN allotted_to_user_id BIGINT NULL`
+  );
+  await pool.query(
+    `UPDATE tblStaffTRBookIssue i
+     INNER JOIN tblStaffDetails s ON s.user_id = i.allotted_to_user_id AND s.isPublish = 1
+     SET i.allotted_to_staff_id = s.staff_id
+     WHERE i.allotted_to_staff_id IS NULL AND i.allotted_to_user_id IS NOT NULL`
+  );
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tblCourt (
@@ -4333,6 +4432,20 @@ export async function initDatabase(): Promise<void> {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblUserBiometric (
+      biometric_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      user_id BIGINT NOT NULL,
+      credential_id VARCHAR(512) NOT NULL,
+      public_key TEXT NOT NULL,
+      sign_count BIGINT NOT NULL DEFAULT 0,
+      transports VARCHAR(120) NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_user_biometric_cred (credential_id),
+      INDEX idx_user_biometric_user (user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS tblLoginHistory (
       login_history_id BIGINT AUTO_INCREMENT PRIMARY KEY,
       user_id BIGINT NULL,
@@ -4373,8 +4486,9 @@ export async function initDatabase(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
-  // Menu-based permission catalog: Masters / Transactions / Utilities / Reports / Consolidation / Security / HR.
+  // Menu-based permission catalog: Dashboard / Masters / Transactions / Utilities / Reports / Consolidation / Security / HR.
   const permissionSeed = flattenPermissionSeedRows();
+  await pool.query(`UPDATE tblPermission SET status = 'Inactive' WHERE status = 'Active'`);
   for (const row of permissionSeed) {
     await pool.query(
       `INSERT INTO tblPermission
@@ -4394,7 +4508,7 @@ export async function initDatabase(): Promise<void> {
   await pool.query(
     `UPDATE tblPermission
      SET status = 'Inactive'
-     WHERE module_key NOT IN ('masters', 'transactions', 'utilities', 'reports', 'consolidation', 'security', 'hr')`
+     WHERE module_key NOT IN ('dashboard', 'masters', 'transactions', 'utilities', 'reports', 'consolidation', 'security', 'hr')`
   );
 
   const [receiptCountRows] = await pool.query<RowDataPacket[]>(
@@ -5913,32 +6027,40 @@ export async function initDatabase(): Promise<void> {
   }
 
   const [currentPasswordRows] = await pool.query<RowDataPacket[]>(
-    `SELECT PasswordHash
+    `SELECT PasswordId
      FROM tblUserPassword
      WHERE UserId = ? AND IsCurrent = 1
      ORDER BY PasswordId DESC
      LIMIT 1`,
     [adminUserId]
   );
-  const currentHash = currentPasswordRows[0]?.PasswordHash
-    ? String(currentPasswordRows[0].PasswordHash)
-    : '';
-  const passwordOk = currentHash ? await bcrypt.compare('admin123', currentHash) : false;
 
-  if (!passwordOk) {
+  if (!currentPasswordRows[0]) {
     const passwordHash = await bcrypt.hash('admin123', 10);
-    await pool.query(`UPDATE tblUserPassword SET IsCurrent = 0 WHERE UserId = ? AND IsCurrent = 1`, [
-      adminUserId,
-    ]);
     await pool.query(
       `INSERT INTO tblUserPassword (UserId, PasswordHash, IsCurrent)
        VALUES (?, ?, 1)`,
       [adminUserId, passwordHash]
     );
-    console.log('[db] Repaired admin password (admin / admin123)');
+    console.log('[db] Seeded default admin password (admin / admin123)');
   }
 
+  await pool.query(
+    `UPDATE tblSelfChit
+     SET self_chit_code = CONCAT('SCH-', LPAD(self_chit_id, 3, '0'))
+     WHERE self_chit_code IS NULL OR self_chit_code = ''`
+  );
+  await pool.query(
+    `UPDATE tblChitGroupMember
+     SET enrollment_code = CONCAT('ENR-', LPAD(group_member_id, 3, '0'))
+     WHERE enrollment_code IS NULL OR enrollment_code = ''`
+  );
+
+  await ensureEntryUniqueCodes();
+
   await createHrTables(pool);
+  await createStaffTables(pool);
+  await ensureEntryUniqueCodes();
   await createSupportTables(pool);
   await ensureStandardColumns();
   await ensureAccessScopeSchema(rawPool, database);

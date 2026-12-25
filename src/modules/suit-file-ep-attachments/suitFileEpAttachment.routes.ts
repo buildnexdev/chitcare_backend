@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { stampUniqueCode } from '../../shared/uniqueCode';
 import {
   fetchGuarantorJdrs,
   resolveSuitFileByBranchAndNo,
@@ -287,6 +288,7 @@ router.post(
       ]
     );
 
+    await stampUniqueCode('suitEpAttachment', Number(result.insertId));
     sendSuccess(
       response,
       { attachmentId: result.insertId },

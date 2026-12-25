@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { stampUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -151,6 +152,7 @@ router.post(
       [...columns, createdBy]
     );
 
+    await stampUniqueCode('footer', Number(result.insertId));
     sendSuccess(response, { footerId: Number(result.insertId) }, 'Footer saved successfully.');
   })
 );

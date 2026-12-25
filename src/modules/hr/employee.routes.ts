@@ -15,6 +15,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -210,11 +211,7 @@ async function syncStaffRole(
  * This function is used to define the nextEmployeeCode type.
 */
 async function nextEmployeeCode(): Promise<string> {
-  const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblUser WHERE Role <> 'Admin' OR Role IS NULL`
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `EMP${String(next).padStart(4, '0')}`;
+  return allocateUniqueCode('staff');
 }
 
 /*

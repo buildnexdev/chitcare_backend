@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -175,15 +176,7 @@ const toIdArray = (value: unknown): number[] => {
 /*
  * This function is used to define the generateNarrationCode type.
 */
-const generateNarrationCode = async (connection: PoolConnection) => {
-  const year = new Date().getFullYear();
-  const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblStandardNarration WHERE YEAR(created_at) = ?`,
-    [year]
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `NAR-${year}-${String(next).padStart(4, '0')}`;
-};
+const generateNarrationCode = async (connection: PoolConnection) => allocateUniqueCode('narration', connection);
 
 /*
  * This function is used to define the writeStatusHistory type.

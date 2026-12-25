@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 import { encryptField, lastDigits, maskAccountNumber } from '../../shared/fieldEncryption';
 
 const router = Router();
@@ -131,13 +132,7 @@ const toStringArray = (value: unknown): string[] => {
 /*
  * This function is used to define the generateBankCode function.
 */
-const generateBankCode = async (connection: PoolConnection) => {
-  const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblBank`
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `BNK${String(next).padStart(3, '0')}`;
-};
+const generateBankCode = async (connection: PoolConnection) => allocateUniqueCode('bank', connection);
 
 /*
  * This function is used to define the writeStatusHistory function.
@@ -323,9 +318,10 @@ const upsertMappings = async (
 */
 const validatePayload = (body: Record<string, unknown>, existing?: RowDataPacket) => {
   const bankName = emptyToNull(body.bankName);
-  const bankType = emptyToNull(body.bankType) ?? existing?.bank_type;
-  const accountHolderName = emptyToNull(body.accountHolderName);
-  const accountType = emptyToNull(body.accountType) ?? existing?.account_type;
+  const bankType = emptyToNull(body.bankType) ?? existing?.bank_type ?? 'Private Sector';
+  const accountHolderName =
+    emptyToNull(body.accountHolderName) ?? existing?.account_holder_name ?? '';
+  const accountType = emptyToNull(body.accountType) ?? existing?.account_type ?? 'Current';
   const ifscCode = emptyToNull(body.ifscCode)?.toUpperCase();
   const bankBranchName = emptyToNull(body.bankBranchName);
   const status = emptyToNull(body.status) ?? existing?.status ?? 'Active';
@@ -344,15 +340,11 @@ const validatePayload = (body: Record<string, unknown>, existing?: RowDataPacket
   if (!bankType || !BANK_TYPES.includes(bankType as (typeof BANK_TYPES)[number])) {
     throw AppError.validation('Valid bank type is required.');
   }
-  if (!accountHolderName) throw AppError.validation('Account holder name is required.');
   if (!accountType || !ACCOUNT_TYPES.includes(accountType as (typeof ACCOUNT_TYPES)[number])) {
     throw AppError.validation('Valid account type is required.');
   }
   if (!ifscCode) throw AppError.validation('IFSC code is required.');
   if (!bankBranchName) throw AppError.validation('Bank branch name is required.');
-  if (!existing && !accountNumber) {
-    throw AppError.validation('Account number is required.');
-  }
   if (accountNumber && accountNumber !== confirmAccountNumber) {
     throw AppError.validation('Account number and confirm account number must match.');
   }
@@ -602,9 +594,9 @@ router.post(
   asyncHandler(async (request, response) => {
     const body = request.body as Record<string, unknown>;
     const validated = validatePayload(body);
-    const encrypted = encryptField(validated.accountNumber);
+    const encrypted = validated.accountNumber ? encryptField(validated.accountNumber) : '';
     const last4 = lastDigits(validated.accountNumber, 4);
-    if (!encrypted) {
+    if (validated.accountNumber && !encrypted) {
       throw AppError.validation('Unable to secure account number.');
     }
 

@@ -11,6 +11,7 @@ import { asyncHandler } from '../../middlewares/errorHandler';
 import { pool } from '../../database/db';
 import { AppError } from '../../shared/AppError';
 import { sendNoData, sendSuccess } from '../../shared/apiResponse';
+import { allocateUniqueCode } from '../../shared/uniqueCode';
 
 const router = Router();
 
@@ -66,15 +67,7 @@ const toIdArray = (value: unknown): number[] => {
 /*
  * This function is used to define the generateCategoryCode type.
 */
-const generateCategoryCode = async (connection: PoolConnection) => {
-  const year = new Date().getFullYear();
-  const [rows] = await connection.query<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total FROM tblCostCategory WHERE YEAR(created_at) = ?`,
-    [year]
-  );
-  const next = Number(rows[0]?.total ?? 0) + 1;
-  return `CCAT-${year}-${String(next).padStart(4, '0')}`;
-};
+const generateCategoryCode = async (connection: PoolConnection) => allocateUniqueCode('costCategory', connection);
 
 /*
  * This function is used to define the writeStatusHistory type.
