@@ -4,7 +4,6 @@
  * @since 14/12/2026
  * @description This file is used to create the app for the HR modules.
  */
-import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import path from 'node:path';
@@ -112,6 +111,7 @@ import dashboardRoutes from './modules/dashboard/dashboard.routes';
 import dashboardOverviewRoutes from './modules/dashboard/dashboardOverview.routes';
 import roleRoutes from './modules/roles/role.routes';
 import routeRoutes from './modules/routes/route.routes';
+import { corsMiddleware } from './shared/cors';
 import { createApiSecurity } from './shared/apiSecurity/middleware';
 import { ApiStatus } from './shared/apiStatus';
 import { sendSuccess } from './shared/apiResponse';
@@ -119,14 +119,8 @@ import { sendSuccess } from './shared/apiResponse';
 /* Create the app */
 const app = express();
 
-/* Get the allowed origins */
-const allowedOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:5173')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-app.use(cors({ origin: allowedOrigins, credentials: true }));
+app.use(corsMiddleware);
 app.use(express.json({ limit: '50mb' }));
 app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
 /* Encrypted request payloads (<ApiName>Token) and signed responses (statusCode + JWT). */

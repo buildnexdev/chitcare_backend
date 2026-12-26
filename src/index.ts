@@ -26,7 +26,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 /*
  * This function is used to define the allowedOrigins type.
 */
-const allowedOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:5173')
+const allowedOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:5173,http://localhost:8081')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
