@@ -721,40 +721,34 @@
     "moduleName": "Security",
     "subModules": [
       {
-        "subModuleKey": "roles",
-        "subModuleName": "Roles",
+        "subModuleKey": "general",
+        "subModuleName": "Security",
         "pages": [
           {
             "pageKey": "user-access-role-management-add",
-            "pageName": "Roles Entry",
+            "pageName": "Role Entry",
             "path": "/user-access/role-management/add"
           },
           {
             "pageKey": "user-access-role-management",
-            "pageName": "Roles Entry List",
+            "pageName": "Role",
             "path": "/user-access/role-management"
           },
           {
             "pageKey": "user-access-user-access-control",
-            "pageName": "Role Permission Entry",
+            "pageName": "Role Permission",
             "path": "/user-access/user-access-control"
           },
           {
             "pageKey": "user-access-user-creation-add",
-            "pageName": "User Creation",
+            "pageName": "User Creation Entry",
             "path": "/user-access/user-creation/add"
           },
           {
             "pageKey": "user-access-user-creation",
-            "pageName": "User Creation List",
+            "pageName": "User Creation",
             "path": "/user-access/user-creation"
-          }
-        ]
-      },
-      {
-        "subModuleKey": "users",
-        "subModuleName": "Users",
-        "pages": [
+          },
           {
             "pageKey": "user-access-login-history",
             "pageName": "Login History",
@@ -762,7 +756,7 @@
           },
           {
             "pageKey": "user-access-audit-logs",
-            "pageName": "Audit Logs",
+            "pageName": "Audit History",
             "path": "/user-access/audit-logs"
           }
         ]

@@ -102,6 +102,8 @@ const saveRoleAssignment = async (userId: number, roleId: number, branchId: numb
 /*
  * This function is used to define the mapUser type.
 */
+const managedUserSql = `IFNULL(u.isPublish, 1) = 1 AND IFNULL(u.isAdmin, 0) = 0`;
+
 const mapUser = (row: RowDataPacket) => ({
   userId: Number(row.UserId),
   employeeName: row.FullName ?? '',
@@ -128,7 +130,7 @@ router.get(
   '/lookups',
   asyncHandler(async (_request, response) => {
     const [branches] = await pool.query<RowDataPacket[]>(
-      `SELECT branchID, branchCode, branchName FROM tblBranch WHERE isActive = 1 ORDER BY branchName`
+      `SELECT branchID, branchCode, branchName FROM tblBranch WHERE isActive = 1 AND IFNULL(isPublish, 1) = 1 ORDER BY branchName`
     );
     const [departments] = await pool.query<RowDataPacket[]>(
       `SELECT department_id, department_name FROM tblDepartment WHERE status = 'Active' ORDER BY department_name`
@@ -166,10 +168,12 @@ router.get(
   '/',
   asyncHandler(async (request, response) => {
     const search = typeof request.query.search === 'string' ? request.query.search.trim() : '';
+    const status = typeof request.query.status === 'string' ? request.query.status.trim() : '';
+    const roleId = intOrNull(request.query.roleId);
     const page = Math.max(1, Number(request.query.page ?? 1) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(request.query.pageSize ?? 20) || 20));
     const offset = (page - 1) * pageSize;
-    const filters = [`(u.Role IS NULL OR u.Role <> 'Admin' OR u.Role = 'Admin')`];
+    const filters = [managedUserSql];
     const params: Array<string | number> = [];
 
     if (search) {
@@ -179,21 +183,30 @@ router.get(
       const like = `%${search}%`;
       params.push(like, like, like, like, like);
     }
+    if (status === 'Active') filters.push('u.IsActive = 1');
+    if (status === 'Inactive') filters.push('u.IsActive = 0');
+    if (roleId) {
+      filters.push(
+        `(a.role_id = ? OR r.roleID = ? OR u.Role = (SELECT roleName FROM tblRole WHERE roleID = ? LIMIT 1))`
+      );
+      params.push(roleId, roleId, roleId);
+    }
 
     const where = filters.join(' AND ');
+    const fromSql = `FROM tblUser u
+       LEFT JOIN tblBranch b ON b.branchID = u.branchID
+       LEFT JOIN tblUserOfficialDetails o ON o.userID = u.UserId
+       LEFT JOIN tblUserRoleAssignment a ON a.user_id = u.UserId AND a.status = 'Active'
+       LEFT JOIN tblRole r ON r.roleID = a.role_id`;
     const [countRows] = await pool.query<RowDataPacket[]>(
-      `SELECT COUNT(*) AS total FROM tblUser u WHERE ${where}`,
+      `SELECT COUNT(*) AS total ${fromSql} WHERE ${where}`,
       params
     );
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT u.*, b.branchName,
               o.department, o.designation,
               a.role_id AS roleId, r.roleName
-       FROM tblUser u
-       LEFT JOIN tblBranch b ON b.branchID = u.branchID
-       LEFT JOIN tblUserOfficialDetails o ON o.userID = u.UserId
-       LEFT JOIN tblUserRoleAssignment a ON a.user_id = u.UserId AND a.status = 'Active'
-       LEFT JOIN tblRole r ON r.roleID = a.role_id
+       ${fromSql}
        WHERE ${where}
        ORDER BY u.FullName ASC, u.UserName ASC
        LIMIT ? OFFSET ?`,
@@ -228,7 +241,7 @@ router.get(
        LEFT JOIN tblUserOfficialDetails o ON o.userID = u.UserId
        LEFT JOIN tblUserRoleAssignment a ON a.user_id = u.UserId AND a.status = 'Active'
        LEFT JOIN tblRole r ON r.roleID = a.role_id
-       WHERE u.UserId = ?
+       WHERE u.UserId = ? AND ${managedUserSql}
        LIMIT 1`,
       [userId]
     );
@@ -382,7 +395,7 @@ router.put(
              Role = COALESCE(?, Role), isAdmin = CASE WHEN ? IS NULL THEN isAdmin ELSE ? END,
              employeePhoto = COALESCE(?, employeePhoto), signaturePhoto = COALESCE(?, signaturePhoto),
              fingerprintAuth = COALESCE(?, fingerprintAuth)
-         WHERE UserId = ?`,
+         WHERE UserId = ? AND IFNULL(isPublish, 1) = 1 AND IFNULL(isAdmin, 0) = 0`,
         [
           username,
           email,
@@ -451,7 +464,7 @@ router.patch(
     const userId = Number(request.params.userId);
     if (!Number.isInteger(userId) || userId < 1) throw AppError.invalid('Invalid userId.');
     const [result] = await pool.query<ResultSetHeader>(
-      `UPDATE tblUser SET IsActive = 1 WHERE UserId = ?`,
+      `UPDATE tblUser SET IsActive = 1 WHERE UserId = ? AND IFNULL(isPublish, 1) = 1 AND IFNULL(isAdmin, 0) = 0`,
       [userId]
     );
     if (result.affectedRows === 0) throw AppError.notFound('User not found.');
@@ -465,11 +478,29 @@ router.patch(
     const userId = Number(request.params.userId);
     if (!Number.isInteger(userId) || userId < 1) throw AppError.invalid('Invalid userId.');
     const [result] = await pool.query<ResultSetHeader>(
-      `UPDATE tblUser SET IsActive = 0 WHERE UserId = ?`,
+      `UPDATE tblUser SET IsActive = 0 WHERE UserId = ? AND IFNULL(isPublish, 1) = 1 AND IFNULL(isAdmin, 0) = 0`,
       [userId]
     );
     if (result.affectedRows === 0) throw AppError.notFound('User not found.');
     sendSuccess(response, { userId, status: 'Inactive' }, 'User deactivated.');
+  })
+);
+
+router.delete(
+  '/:userId',
+  asyncHandler(async (request, response) => {
+    const userId = Number(request.params.userId);
+    if (!Number.isInteger(userId) || userId < 1) throw AppError.invalid('Invalid userId.');
+    const actorId = Number((request as { user?: { userId?: number } }).user?.userId ?? 0);
+    if (actorId && actorId === userId) throw AppError.validation('You cannot delete your own user.');
+    const [result] = await pool.query<ResultSetHeader>(
+      `UPDATE tblUser
+       SET isPublish = 0, IsActive = 0
+       WHERE UserId = ? AND IFNULL(isPublish, 1) = 1 AND IFNULL(isAdmin, 0) = 0`,
+      [userId]
+    );
+    if (result.affectedRows === 0) throw AppError.notFound('User not found.');
+    sendSuccess(response, { userId }, 'User deleted.');
   })
 );
 
@@ -483,7 +514,7 @@ router.post(
         ? request.body.password.trim()
         : 'Welcome@123';
     const [existing] = await pool.query<RowDataPacket[]>(
-      `SELECT UserId FROM tblUser WHERE UserId = ? LIMIT 1`,
+      `SELECT UserId FROM tblUser u WHERE u.UserId = ? AND ${managedUserSql} LIMIT 1`,
       [userId]
     );
     if (!existing[0]) throw AppError.notFound('User not found.');
