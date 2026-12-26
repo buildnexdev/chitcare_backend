@@ -4,6 +4,7 @@
  * @since 14/12/2026
  * @description This file contains the member routes for the members.
  */
+import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { requireAuthentication } from '../../middlewares/auth';
@@ -27,6 +28,12 @@ const router = Router();
 const emptyToNull = (value: unknown) => {
   if (value === undefined || value === null || value === '') return null;
   return String(value).trim();
+};
+
+const hashMemberPassword = async (value: unknown) => {
+  const password = typeof value === 'string' ? value.trim() : '';
+  if (!password) return null;
+  return bcrypt.hash(password, 10);
 };
 
 /*
@@ -533,14 +540,15 @@ router.post(
       await connection.beginTransaction();
       const actorId = request.user?.userId ?? null;
       const isActive = body.isActive === false || body.isActive === 0 ? 0 : 1;
+      const passwordHash = await hashMemberPassword(body.password);
       const tempCode = `TMP-${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
       const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO tblMember (
            member_code, member_type, member_name, father_husband_name, gender, date_of_birth,
            marital_status, occupation, mobile_number, alternate_mobile, email,
            branch_id, area_id, agent_id, route_id, registration_date, status, remarks,
-           isActive, isPublish, created_by, updated_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           password_hash, isActive, isPublish, created_by, updated_by
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           tempCode,
           emptyToNull(body.memberType) ?? 'Individual',
@@ -560,6 +568,7 @@ router.post(
           dateOrNull(body.registrationDate) ?? new Date().toISOString().slice(0, 10),
           emptyToNull(body.status) ?? 'Active',
           emptyToNull(body.remarks),
+          passwordHash,
           isActive,
           1,
           actorId,
@@ -615,6 +624,7 @@ router.put(
       await connection.beginTransaction();
       const actorId = request.user?.userId ?? null;
       const isActive = body.isActive === false || body.isActive === 0 ? 0 : 1;
+      const passwordHash = await hashMemberPassword(body.password);
       const [result] = await connection.query<ResultSetHeader>(
         `UPDATE tblMember
          SET member_type = ?, member_name = ?, father_husband_name = ?,
@@ -623,6 +633,7 @@ router.put(
              area_id = ?, agent_id = ?, route_id = ?, registration_date = ?,
              status = ?, remarks = ?, isActive = ?, isPublish = 1,
              updated_by = ?, updated_at = CURRENT_TIMESTAMP
+             ${passwordHash ? ', password_hash = ?' : ''}
          WHERE member_id = ?`,
         [
           emptyToNull(body.memberType) ?? 'Individual',
@@ -644,6 +655,7 @@ router.put(
           emptyToNull(body.remarks),
           isActive,
           actorId,
+          ...(passwordHash ? [passwordHash] : []),
           memberId,
         ]
       );

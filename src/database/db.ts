@@ -678,6 +678,7 @@ export async function initDatabase(): Promise<void> {
       INDEX idx_member_is_publish (isPublish)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+  await ensureColumn('tblMember', 'password_hash', 'VARCHAR(255) NULL AFTER remarks');
   await ensureColumn('tblMember', 'isActive', 'TINYINT(1) NOT NULL DEFAULT 1 AFTER remarks');
   await ensureColumn('tblMember', 'isPublish', 'TINYINT(1) NOT NULL DEFAULT 1 AFTER isActive');
   await ensureColumn('tblMember', 'updated_by', 'BIGINT NULL AFTER created_by');
