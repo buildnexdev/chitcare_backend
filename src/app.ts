@@ -107,6 +107,8 @@ import hrReportRoutes from './modules/hr/hrReports.routes';
 import guarantorRoutes from './modules/guarantors/guarantor.routes';
 import memberRoutes from './modules/members/member.routes';
 import memberAppRoutes from './modules/member-app/memberApp.routes';
+import publicWebsiteRoutes from './modules/public-website/publicWebsite.routes';
+import websiteEnquiryRoutes from './modules/website-enquiries/websiteEnquiry.routes';
 import dashboardRoutes from './modules/dashboard/dashboard.routes';
 import dashboardOverviewRoutes from './modules/dashboard/dashboardOverview.routes';
 import roleRoutes from './modules/roles/role.routes';
@@ -138,7 +140,7 @@ app.get('/', (_request, response) => {
 });
 
 app.get('/api/health', (_request, response) => {
-  sendSuccess(response, { healthy: true });
+  sendSuccess(response, { healthy: true, memberApp: true });
 });
 
 app.get('/api/health/db', async (_request, response, next) => {
@@ -247,6 +249,8 @@ app.use('/api/areas', areaRoutes);
 app.use('/api/routes', routeRoutes);
 app.use('/api/members', memberRoutes);
 app.use('/api/member-app', memberAppRoutes);
+app.use('/api/public', publicWebsiteRoutes);
+app.use('/api/website-enquiries', websiteEnquiryRoutes);
 app.use('/api/dashboard', dashboardOverviewRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/chit-groups', chitGroupRoutes);

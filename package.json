@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "start": "node dist/server.js",
+    "start": "npx tsx src/server.ts",
     "api:registry": "tsx scripts/export-api-registry.ts"
   },
   "dependencies": {
@@ -18,7 +18,8 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
-    "mysql2": "^3.26.1"
+    "mysql2": "^3.26.1",
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@types/bcryptjs": "^3.0.0",
@@ -27,7 +28,6 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.3.0",
     "@types/node": "^26.6.11",
-    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }
 }

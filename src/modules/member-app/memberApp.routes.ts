@@ -72,6 +72,13 @@ const loadProfile = async (memberId: number) => {
   return rows[0] ? mapProfile(rows[0]) : null;
 };
 
+router.get(
+  '/ping',
+  asyncHandler(async (_request, response) => {
+    sendSuccess(response, { memberApp: true });
+  })
+);
+
 router.post(
   '/login',
   asyncHandler(async (request, response) => {

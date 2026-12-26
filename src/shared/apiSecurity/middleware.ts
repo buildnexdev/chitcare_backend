@@ -88,6 +88,9 @@ export const createApiSecurity = (app: Express): RequestHandler =>
     if (pathname === '/api/member-app' || pathname.startsWith('/api/member-app/')) {
       return next();
     }
+    if (pathname === '/api/public' || pathname.startsWith('/api/public/')) {
+      return next();
+    }
     const method = request.method === 'HEAD' ? 'GET' : request.method;
     const entry = matchEntry(getRegistry(app), method, pathname);
     if (!entry) return next(); // exempt route, or unknown route (404 follows)

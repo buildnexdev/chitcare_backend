@@ -851,6 +851,29 @@ export async function initDatabase(): Promise<void> {
   await ensureColumn('tblChitGroup', 'createdby', 'BIGINT NULL AFTER createdon');
   await ensureIndex('tblChitGroup', 'idx_chit_group_is_active', '(isActive)');
   await ensureIndex('tblChitGroup', 'idx_chit_group_is_publish', '(isPublish)');
+  await ensureColumn(
+    'tblChitGroup',
+    'show_on_website',
+    'TINYINT(1) NOT NULL DEFAULT 0 AFTER isPublish'
+  );
+  await ensureIndex('tblChitGroup', 'idx_chit_group_show_on_website', '(show_on_website)');
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tblWebsiteEnquiry (
+      enquiry_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      member_name VARCHAR(150) NOT NULL,
+      mobile_number VARCHAR(15) NOT NULL,
+      location VARCHAR(150) NULL,
+      chit_amount DECIMAL(14,2) NULL,
+      group_id BIGINT NULL,
+      group_name VARCHAR(150) NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'New',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_website_enquiry_created (created_at),
+      INDEX idx_website_enquiry_group (group_id),
+      INDEX idx_website_enquiry_mobile (mobile_number)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
   try {
     await pool.query(
       `ALTER TABLE tblChitGroup MODIFY COLUMN group_status VARCHAR(30) NOT NULL DEFAULT 'running'`

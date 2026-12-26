@@ -275,6 +275,7 @@ const mapListRow = (row: RowDataPacket) => ({
       : Number(row.chit_duration_months),
   hasTransactions: Boolean(row.has_transactions),
   remarks: row.remarks ?? null,
+  showOnWebsite: Boolean(row.show_on_website),
 });
 
 /*
@@ -975,6 +976,25 @@ router.put(
     } finally {
       connection.release();
     }
+  })
+);
+
+router.patch(
+  '/:groupId/website',
+  asyncHandler(async (request, response) => {
+    const groupId = Number(request.params.groupId);
+    if (!Number.isInteger(groupId) || groupId < 1) {
+      throw AppError.invalid('Invalid groupId.');
+    }
+    const showOnWebsite = boolToTiny(request.body?.showOnWebsite, false);
+    const [result] = await pool.query<ResultSetHeader>(
+      `UPDATE tblChitGroup SET show_on_website = ?, updated_at = CURRENT_TIMESTAMP WHERE group_id = ?`,
+      [showOnWebsite, groupId]
+    );
+    if (result.affectedRows === 0) {
+      throw AppError.notFound('Chit group not found.');
+    }
+    sendSuccess(response, { groupId, showOnWebsite: Boolean(showOnWebsite) }, 'Website visibility updated');
   })
 );
 
