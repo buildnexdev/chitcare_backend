@@ -990,12 +990,22 @@ router.patch(
       throw AppError.invalid('Invalid groupId.');
     }
     const showOnWebsite = boolToTiny(request.body?.showOnWebsite, false);
-    const [result] = await pool.query<ResultSetHeader>(
-      `UPDATE tblChitGroup SET show_on_website = ?, updated_at = CURRENT_TIMESTAMP WHERE group_id = ?`,
-      [showOnWebsite, groupId]
-    );
-    if (result.affectedRows === 0) {
-      throw AppError.notFound('Chit group not found.');
+    try {
+      const [result] = await pool.query<ResultSetHeader>(
+        `UPDATE tblChitGroup SET show_on_website = ?, updated_at = CURRENT_TIMESTAMP WHERE group_id = ?`,
+        [showOnWebsite, groupId]
+      );
+      if (result.affectedRows === 0) {
+        throw AppError.notFound('Chit group not found.');
+      }
+    } catch (error: unknown) {
+      const code = (error as { code?: string }).code;
+      if (code === 'ER_BAD_FIELD_ERROR') {
+        throw AppError.invalid(
+          'Database is missing column tblChitGroup.show_on_website. Run: ALTER TABLE tblChitGroup ADD COLUMN show_on_website TINYINT(1) NOT NULL DEFAULT 0;'
+        );
+      }
+      throw error;
     }
     sendSuccess(response, { groupId, showOnWebsite: Boolean(showOnWebsite) }, 'Website visibility updated');
   })

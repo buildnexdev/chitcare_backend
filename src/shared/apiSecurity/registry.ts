@@ -39,6 +39,7 @@ export const EXEMPT_ROUTES = new Set<string>([
   'GET /api/member-app/receipts',
   'GET /api/public/chit-groups',
   'POST /api/public/enquiries',
+  'PATCH /api/chit-groups/:groupId/website',
 ]);
 
 const VERBS: Record<string, string> = {

@@ -91,6 +91,11 @@ export const createApiSecurity = (app: Express): RequestHandler =>
     if (pathname === '/api/public' || pathname.startsWith('/api/public/')) {
       return next();
     }
+    // Staff "Website On/Off" toggle: small boolean PATCH; keep JSON unencrypted so the
+    // web registry does not need a new token row for this path.
+    if (request.method === 'PATCH' && /\/api\/chit-groups\/[^/]+\/website\/?$/.test(pathname)) {
+      return next();
+    }
     const method = request.method === 'HEAD' ? 'GET' : request.method;
     const entry = matchEntry(getRegistry(app), method, pathname);
     if (!entry) return next(); // exempt route, or unknown route (404 follows)
