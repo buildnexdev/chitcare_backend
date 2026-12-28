@@ -992,8 +992,12 @@ router.patch(
     const showOnWebsite = boolToTiny(request.body?.showOnWebsite, false);
     try {
       const [result] = await pool.query<ResultSetHeader>(
-        `UPDATE tblChitGroup SET show_on_website = ?, updated_at = CURRENT_TIMESTAMP WHERE group_id = ?`,
-        [showOnWebsite, groupId]
+        `UPDATE tblChitGroup
+         SET show_on_website = ?,
+             isPublish = IF(? = 1, 1, isPublish),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE group_id = ?`,
+        [showOnWebsite, showOnWebsite, groupId]
       );
       if (result.affectedRows === 0) {
         throw AppError.notFound('Chit group not found.');

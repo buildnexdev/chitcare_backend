@@ -42,8 +42,6 @@ router.get(
        LEFT JOIN tblBranch b ON b.branchID = g.branch_id
        LEFT JOIN tblChitGroupFinancial f ON f.group_id = g.group_id
        WHERE COALESCE(g.show_on_website, 0) = 1
-         AND COALESCE(g.isPublish, 1) = 1
-         AND COALESCE(g.isActive, 1) = 1
        ORDER BY f.total_chit_value ASC, g.group_name ASC`
     );
 
