@@ -593,7 +593,7 @@ router.get(
          g.group_id, g.group_code, g.group_name, g.branch_id, g.chit_type, g.group_category,
          g.number_of_members, g.group_start_date, g.group_end_date, g.group_status,
          g.description, g.remarks, g.group_manager_id, g.assigned_agent_id, g.supporting_documents,
-         g.has_transactions, g.isActive, g.isPublish, g.createdon, g.createdby, g.created_by,
+         g.has_transactions, g.isActive, g.isPublish, g.show_on_website, g.createdon, g.createdby, g.created_by,
          g.created_at,
          b.branchName AS branch_name,
          b.branchCode AS branch_code,
@@ -747,6 +747,7 @@ router.post(
     const status = (emptyToNull(body.groupStatus) as GroupStatus | null) ?? 'running';
     const isActive = boolToTiny(body.isActive, true);
     const isPublish = boolToTiny(body.isPublish, false);
+    const showOnWebsite = boolToTiny(body.showOnWebsite, false);
     const createdBy = request.user?.userId ?? null;
 
     if (!groupName || !branchId || !chitType || !numberOfMembers || !groupStartDate) {
@@ -793,8 +794,8 @@ router.post(
            group_code, group_name, branch_id, chit_type, group_category, number_of_members,
            group_start_date, group_end_date, group_status, description, remarks,
            group_manager_id, assigned_agent_id, supporting_documents,
-           isActive, isPublish, createdon, createdby, created_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)`,
+           isActive, isPublish, show_on_website, createdon, createdby, created_by
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)`,
         [
           groupCode,
           groupName,
@@ -812,6 +813,7 @@ router.post(
           emptyToNull(body.supportingDocuments),
           isActive,
           isPublish,
+          showOnWebsite,
           createdBy,
           createdBy,
         ]
@@ -924,7 +926,7 @@ router.put(
              number_of_members = ?, group_start_date = ?, group_end_date = ?,
              group_status = ?, description = ?, remarks = ?, group_manager_id = ?,
              assigned_agent_id = ?, supporting_documents = ?,
-             isActive = ?, isPublish = ?, updated_at = CURRENT_TIMESTAMP
+             isActive = ?, isPublish = ?, show_on_website = ?, updated_at = CURRENT_TIMESTAMP
          WHERE group_id = ?`,
         [
           groupName,
@@ -942,6 +944,7 @@ router.put(
           emptyToNull(body.supportingDocuments),
           boolToTiny(body.isActive, Boolean(existing.isActive ?? 1)),
           boolToTiny(body.isPublish, Boolean(existing.isPublish ?? 0)),
+          boolToTiny(body.showOnWebsite, Boolean(existing.show_on_website ?? 0)),
           groupId,
         ]
       );
