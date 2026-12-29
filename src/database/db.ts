@@ -874,6 +874,11 @@ export async function initDatabase(): Promise<void> {
       INDEX idx_website_enquiry_mobile (mobile_number)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+  await ensureColumn('tblWebsiteEnquiry', 'branch_id', 'BIGINT NULL AFTER group_name');
+  await ensureColumn('tblWebsiteEnquiry', 'branch_name', 'VARCHAR(150) NULL AFTER branch_id');
+  await ensureColumn('tblWebsiteEnquiry', 'address', 'VARCHAR(255) NULL AFTER location');
+  await ensureColumn('tblWebsiteEnquiry', 'email', 'VARCHAR(150) NULL AFTER address');
+  await ensureColumn('tblWebsiteEnquiry', 'father_name', 'VARCHAR(150) NULL AFTER member_name');
   try {
     await pool.query(
       `ALTER TABLE tblChitGroup MODIFY COLUMN group_status VARCHAR(30) NOT NULL DEFAULT 'running'`

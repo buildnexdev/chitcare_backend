@@ -432,6 +432,9 @@ router.get(
          m.member_name,
          m.father_husband_name,
          m.member_code,
+         COALESCE(NULLIF(TRIM(gm.mobile_number), ''), m.mobile_number) AS mobile_number,
+         a.agent_name,
+         a.agent_code,
          g.group_id,
          g.group_code,
          g.group_name,
@@ -454,6 +457,7 @@ router.get(
        LEFT JOIN tblPso p ON p.group_id = g.group_id AND p.is_active = 1
        LEFT JOIN tblGroupCommencement gc ON gc.group_id = g.group_id
        LEFT JOIN tblGuarantor gr ON gr.guarantor_id = gm.guarantor_id
+       LEFT JOIN tblAgent a ON a.agent_id = gm.agent_id
        WHERE g.branch_id = ?
          AND g.group_id = ?
          AND gm.ticket_number = ?
@@ -677,6 +681,11 @@ router.get(
       paidUpTo,
       position: member.position ?? 'NPS',
       chitType: member.chit_type,
+      mobile: member.mobile_number ?? '',
+      agentName: member.agent_name ?? '',
+      agentCode: member.agent_code ?? '',
+      paidAmount: totalPaid,
+      amtToBePaid: totalPaid + Math.max(balance, 0),
       guarantor: showGuarantor
         ? {
             name: member.guarantor_name ?? '',

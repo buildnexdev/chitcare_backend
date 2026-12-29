@@ -25,9 +25,11 @@ router.get(
     const filters = ['1=1'];
     const params: Array<string | number> = [];
     if (search) {
-      filters.push(`(e.member_name LIKE ? OR e.mobile_number LIKE ? OR e.group_name LIKE ? OR e.location LIKE ?)`);
+      filters.push(
+        `(e.member_name LIKE ? OR e.mobile_number LIKE ? OR e.group_name LIKE ? OR e.location LIKE ? OR e.branch_name LIKE ?)`
+      );
       const like = `%${search}%`;
-      params.push(like, like, like, like);
+      params.push(like, like, like, like, like);
     }
     const where = filters.join(' AND ');
 
@@ -37,8 +39,9 @@ router.get(
     );
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT
-         e.enquiry_id, e.member_name, e.mobile_number, e.location, e.chit_amount,
-         e.group_id, e.group_name, e.status, e.created_at
+         e.enquiry_id, e.member_name, e.father_name, e.mobile_number, e.location,
+         e.address, e.email, e.chit_amount, e.group_id, e.group_name,
+         e.branch_id, e.branch_name, e.status, e.created_at
        FROM tblWebsiteEnquiry e
        WHERE ${where}
        ORDER BY e.created_at DESC
@@ -50,11 +53,16 @@ router.get(
       data: rows.map((row) => ({
         enquiryId: Number(row.enquiry_id),
         memberName: row.member_name ?? '',
+        fatherName: row.father_name ?? '',
         mobileNumber: row.mobile_number ?? '',
         location: row.location ?? '',
+        address: row.address ?? '',
+        email: row.email ?? '',
         chitAmount: Number(row.chit_amount ?? 0),
         groupId: row.group_id ? Number(row.group_id) : null,
         groupName: row.group_name ?? '',
+        branchId: row.branch_id ? Number(row.branch_id) : null,
+        branchName: row.branch_name ?? '',
         status: row.status ?? 'New',
         createdAt: row.created_at ?? null,
       })),

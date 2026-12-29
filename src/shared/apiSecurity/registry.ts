@@ -38,6 +38,8 @@ export const EXEMPT_ROUTES = new Set<string>([
   'GET /api/member-app/dues',
   'GET /api/member-app/receipts',
   'GET /api/public/chit-groups',
+  'GET /api/public/chit-groups/:groupId',
+  'GET /api/public/branches',
   'POST /api/public/enquiries',
   'PATCH /api/chit-groups/:groupId/website',
 ]);
